@@ -17,8 +17,9 @@ const departureDate = byId('date');
 const departureTime = byId('departure');
 const traveler = byId('traveler');
 const weatherDetail = byId('detail');
+const panel = byId('panel');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const compactLayout = matchMedia('(max-width: 650px)');
+const turkeyBounds = [[25.4, 35.6], [45.0, 42.4]];
 const turkeyTime = 'Europe/Istanbul';
 const timeFormatter = new Intl.DateTimeFormat('tr-TR', {
   timeZone: turkeyTime, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -51,7 +52,6 @@ let shapeDistances = [];
 let cityButtons = [];
 let stops = [];
 let selected = null;
-let sceneKind = null;
 let pending = null;
 let frame = 0;
 let travelerPosition = null;
@@ -185,11 +185,16 @@ function setPlan(response) {
   provinceGroups = groupVisits();
   const provinces = [...provinceGroups.values()];
   byId('demo').hidden = !plan.demo;
+  byId('demo-results').hidden = !plan.demo;
   byId('route-origin').textContent = trip.origin;
   byId('route-destination').textContent = trip.destination;
   byId('route-departure').textContent = time(plan.departureAt);
   byId('arrival').textContent = time(plan.arrivalAt);
   byId('count').textContent = provinces.length + ' il';
+  byId('duration').textContent = drivingLabel((Date.parse(plan.arrivalAt) - Date.parse(plan.departureAt)) / 1000);
+  const totalMeters = visits.reduce((sum, visit) => sum + (visit.distanceMeters ?? 0), 0);
+  byId('distance').textContent = totalMeters > 0 ? distanceLabel(totalMeters) : '—';
+  byId('distance').parentElement.hidden = !(totalMeters > 0);
   const previous = provinceGroups.get(previousCode);
   const firstPrecipitation = provinces.find(group =>
     ['rain', 'snow'].includes(condition(visits[group.highlightIndex].highlight.forecast).kind)
@@ -218,6 +223,8 @@ function clearPlan() {
   byId('count').textContent = '— il';
   byId('arrival').textContent = '—';
   byId('route-departure').textContent = '—';
+  byId('duration').textContent = '—';
+  byId('distance').textContent = '—';
   byId('weather').dataset.weather = 'unavailable';
   byId('scene-city').textContent = 'Rota havası';
   byId('scene-time').textContent = '—';
@@ -228,7 +235,6 @@ function clearPlan() {
   byId('scene-signals').replaceChildren();
   renderWeatherMetrics(null);
   renderVisitDetails();
-  renderParticles('unavailable');
   renderWeatherSummary();
   placeWeatherDetail();
   drawMap();
@@ -279,13 +285,15 @@ async function refreshPlan(alternativeId = null) {
     trip.routeId = body.routeId ?? null;
     setPlan(body);
     status('');
-    if (alternativeId) byId('route-title').focus();
+    if (alternativeId) byId('route-title').focus({preventScroll: true});
     if (fromEntry) {
       entry.hidden = true;
       results.hidden = false;
       status('');
+      placeWeatherDetail();
       drawMap();
-      byId('route-title').focus();
+      panel.scrollTo({top: 0});
+      byId('route-title').focus({preventScroll: true});
     }
   } catch {
     if (pending !== controller) return;
@@ -369,7 +377,7 @@ function renderWeatherSummary() {
     const place = visit.province.code === 'OUTSIDE' ? 'Rota üzerinde' : visit.province.name;
     label.append(span('rh-highlight-title', eventLabel + (detail ? ' · ' + detail : '')),
       span('rh-highlight-time', place + ' · ' + time(reading.at)));
-    button.append(symbol, label, icon('arrow'));
+    button.append(symbol, label, icon('chevron-right'));
     button.addEventListener('click', () => {
       openVisit(visitIndex, reading);
       const city = cityButtons.find(button => button.dataset.province === visit.province.code);
@@ -415,9 +423,10 @@ function renderCities() {
     if (extra) details.append(signalPill(extra));
     const entryLabel = first.firstPoint === 0 ? 'Çıkış'
       : group.indices.length > 1 ? 'İlk il girişi' : 'İl girişi';
-    const order = span('rh-city-order', String(index + 1).padStart(2, '0'));
+    const order = span('rh-city-order', String(index + 1));
     order.setAttribute('aria-hidden', 'true');
-    const place = span('rh-city-place', '');
+    const main = span('rh-city-main', '');
+    const place = span('rh-city-meta', '');
     place.append(span('rh-city-time', entryLabel + ' · ' + firstTime));
     const totalMeters = group.indices.reduce((sum, index) => sum + (visits[index].distanceMeters ?? 0), 0);
     const totalSeconds = group.indices.reduce((sum, index) => sum + (visits[index].drivingSeconds ?? 0), 0);
@@ -425,11 +434,12 @@ function renderCities() {
     const shortCrossing = totalMeters > 0 && totalMeters <= shortCrossingMaxMeters
       && !endpointProvinces.has(group.province.code) && !group.stopMinutes
       && group.indices.every(index => Number.isFinite(visits[index].distanceMeters));
-    if (shortCrossing) place.append(span('rh-crossing-tag', 'Kısa sınır geçişi'));
     if (crossing) place.append(span('rh-city-time', crossing));
     if (group.indices.length > 1) place.append(span('rh-city-time', group.indices.length + ' geçiş'));
     if (group.stopMinutes) place.append(span('rh-stop-tag', group.stopMinutes + ' dk mola'));
-    button.append(order, span('rh-city-name', group.province.name), place, details);
+    if (shortCrossing) place.append(span('rh-crossing-tag', 'Kısa sınır geçişi'));
+    main.append(span('rh-city-name', group.province.name), place);
+    button.append(order, main, details);
     button.addEventListener('click', () => openVisit(group.highlightIndex));
     button.setAttribute('aria-pressed', String(group.province.code === visits[selected]?.province.code));
     button.disabled = Boolean(pending);
@@ -437,10 +447,11 @@ function renderCities() {
     const controls = document.createElement('div');
     controls.className = 'rh-city-row';
     const menu = document.createElement('details');
+    menu.className = 'rh-city-menu';
     const more = document.createElement('summary');
-    more.textContent = '⋯';
-    more.setAttribute('aria-label', group.province.name + ' kartı seçenekleri');
-    const hide = action('Kartı gizle', () => hideCity(group.province.code));
+    more.append(icon('ellipsis'));
+    more.setAttribute('aria-label', group.province.name + ' satırı seçenekleri');
+    const hide = action('Listeden gizle', () => hideCity(group.province.code));
     menu.append(more, hide);
     controls.append(button, menu);
     item.append(controls);
@@ -496,11 +507,11 @@ function renderHiddenCities() {
 }
 
 function placeWeatherDetail() {
-  const button = cityButtons.find(button => button.dataset.province === visits[selected]?.province.code);
-  const embedded = compactLayout.matches && showCompactDetail && button;
-  const parent = embedded ? button.parentElement : byId('detail-home');
-  if (weatherDetail.parentElement !== parent) parent.append(weatherDetail);
-  weatherDetail.hidden = detailClosed || (compactLayout.matches && !showCompactDetail);
+  const open = Boolean(plan) && showCompactDetail && !detailClosed && entry.hidden;
+  const changed = weatherDetail.hidden === open;
+  weatherDetail.hidden = !open;
+  panel.dataset.page = open ? 'detail' : 'list';
+  if (changed) panel.scrollTo({top: 0});
 }
 
 function renderVisitDetails(group) {
@@ -595,29 +606,8 @@ function selectVisit(index, reading = visits[index].highlight) {
   cityButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.province === visit.province.code)));
   renderVisitDetails(provinceGroups.get(visit.province.code));
   placeWeatherDetail();
-  renderParticles(weather.kind);
   drawSelectedSegments();
   drawMarkers();
-}
-
-function renderParticles(kind) {
-  if (kind === sceneKind) return;
-  sceneKind = kind;
-  const particles = [];
-  if (kind === 'rain' || kind === 'snow') {
-    const rain = kind === 'rain';
-    for (let index = 0; index < (rain ? 35 : 28); index++) {
-      const particle = span('rh-particle', '');
-      const duration = (rain ? 2.3 : 3.6) + (index % 4) * .25;
-      particle.style.setProperty('--x', (9 + (index * 37) % 102) + '%');
-      particle.style.setProperty('--y', (-20 + (index * 23) % 103) + '%');
-      particle.style.setProperty('--size', (2 + index % 4) + 'px');
-      particle.style.setProperty('--duration', duration + 's');
-      particle.style.setProperty('--delay', (-.17 * (index % 11)) + 's');
-      particles.push(particle);
-    }
-  }
-  byId('sky').replaceChildren(...particles);
 }
 
 function svg(tag, attributes, label) {
@@ -723,17 +713,9 @@ async function openRouteOptions() {
   }
 }
 
-function drawEntryMap() {
-  const project = ([lon, lat]) => [23 + (lon - 25.6) * 24.2, 24 + (42.1 - lat) * 25];
-  byId('entry-outline').append(svg('path', {
-    d: provinceMap.land.map(ring => line(ring.map(project)) + 'Z').join(' '),
-  }));
-  byId('entry-boundaries').setAttribute('d', provinceMap.borders.map(border => line(border.map(project))).join(' '));
-}
-
 function fitView(road, width, height, minSpan = .018) {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const coordinate of road) {
+  for (const coordinate of road.length ? road : turkeyBounds) {
     const [x, y] = mercator(coordinate);
     minX = Math.min(minX, x);
     minY = Math.min(minY, y);
@@ -741,9 +723,9 @@ function fitView(road, width, height, minSpan = .018) {
     maxY = Math.max(maxY, y);
   }
   return {
-    center: road.length ? [(minX + maxX) / 2, (minY + maxY) / 2] : mercator([34.8, 39.1]),
-    scale: Math.min(width / Math.max(minSpan, (maxX - minX) * 1.33),
-      height / Math.max(minSpan, (maxY - minY) * 1.8)),
+    center: [(minX + maxX) / 2, (minY + maxY) / 2],
+    scale: Math.min(width / Math.max(minSpan, (maxX - minX) * (road.length ? 1.33 : 1.08)),
+      height / Math.max(minSpan, (maxY - minY) * (road.length ? 1.8 : 1.15))),
   };
 }
 
@@ -773,7 +755,7 @@ function drawMap() {
     + ') scale(' + scale / mapVectorScale + ')';
   byId('borders').setAttribute('transform', transform);
   byId('province-overlay').setAttribute('transform', transform);
-  if (plan && roadLayer) mapTiles.draw(mapView);
+  if (roadLayer) mapTiles.draw(mapView);
   else mapTiles.clear();
   points = coordinates.map(projectMapCoordinate);
   shape = road.map(projectMapCoordinate);
@@ -808,14 +790,14 @@ function overlaps(a, b) {
 
 function drawProvinceLabels() {
   const layer = byId('province-labels');
-  if (!plan || !mapView) {
+  if (!mapView) {
     layer.replaceChildren();
     return;
   }
   const {left, top, width, height} = geo.getBoundingClientRect();
   const viewport = {left: 0, top: 0, right: width, bottom: height};
   const occupied = [];
-  for (const control of geo.parentElement.querySelectorAll('.rh-map-meta button, .rh-map-tools, .rh-map-credit')) {
+  for (const control of geo.parentElement.querySelectorAll('.rh-map-controls, .rh-map-play, .rh-map-legend, .rh-map-credit')) {
     const rect = control.getBoundingClientRect();
     if (rect.width && rect.height) {
       occupied.push({left: rect.left - left, right: rect.right - left, top: rect.top - top, bottom: rect.bottom - top});
@@ -1119,6 +1101,8 @@ function loadTrip(snapshot, message = '') {
     resetPlayback();
     results.hidden = true;
     entry.hidden = false;
+    showCompactDetail = false;
+    placeWeatherDetail();
     setBusy(false);
   }
   trip = {origin: snapshot.origin, destination: snapshot.destination, date: snapshot.date, time: snapshot.time, routeId: snapshot.routeId};
@@ -1153,12 +1137,20 @@ const extras = setupTripExtras({
 });
 setupPlaceSuggestions(byId('origin'), byId('origin-options'));
 setupPlaceSuggestions(byId('destination'), byId('destination-options'));
-compactLayout.addEventListener('change', placeWeatherDetail);
+byId('swap').addEventListener('click', () => {
+  const origin = byId('origin');
+  const destination = byId('destination');
+  [origin.value, destination.value] = [destination.value, origin.value];
+  status('');
+  (origin.value ? destination : origin).focus();
+});
 byId('map-size').addEventListener('click', event => {
   const expanded = event.currentTarget.getAttribute('aria-expanded') === 'false';
   event.currentTarget.setAttribute('aria-expanded', String(expanded));
-  event.currentTarget.textContent = expanded ? 'Küçült' : 'Büyüt';
+  event.currentTarget.setAttribute('aria-label', expanded ? 'Haritayı küçült' : 'Haritayı büyüt');
+  event.currentTarget.replaceChildren(icon(expanded ? 'collapse' : 'expand'));
   byId('map').dataset.expanded = String(expanded);
+  queueMapDraw();
 });
 
 byId('fill-example').addEventListener('click', () => {
@@ -1203,6 +1195,8 @@ function openEditor() {
   resetPlayback();
   results.hidden = true;
   entry.hidden = false;
+  showCompactDetail = false;
+  placeWeatherDetail();
   const expired = departureHasPassed(departureDate.value, departureTime.value);
   if (expired) followCurrentDeparture = true;
   updateDepartureFields();
@@ -1245,7 +1239,7 @@ byId('map-fit').addEventListener('click', () => {
   queueMapDraw();
 });
 byId('map').addEventListener('keydown', event => {
-  if (event.target !== event.currentTarget || !mapView || !plan) return;
+  if (event.target !== event.currentTarget || !mapView) return;
   const offsets = {ArrowLeft: [-60, 0], ArrowRight: [60, 0], ArrowUp: [0, -60], ArrowDown: [0, 60]};
   const offset = offsets[event.key];
   if (!offset) return;
@@ -1255,7 +1249,7 @@ byId('map').addEventListener('keydown', event => {
   queueMapDraw();
 });
 geo.addEventListener('pointerdown', event => {
-  if (!plan || !mapView || event.button !== 0) return;
+  if (!mapView || event.button !== 0) return;
   geo.setPointerCapture(event.pointerId);
   mapDrag = {id: event.pointerId, x: event.clientX, y: event.clientY, view: mapView};
   geo.classList.add('rh-dragging');
@@ -1279,7 +1273,6 @@ byId('entry-route-reset').addEventListener('click', () => {
   byId('form').requestSubmit();
 });
 byId('play').addEventListener('click', playRoute);
-drawEntryMap();
 prepareMapVectors();
 document.fonts.ready.then(drawProvinceLabels);
 new ResizeObserver(drawMap).observe(geo);

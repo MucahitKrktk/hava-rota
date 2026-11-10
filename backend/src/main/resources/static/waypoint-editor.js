@@ -1,15 +1,27 @@
 import {setupPlaceSuggestions} from './place-suggestions.js';
 
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'rh-icon');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', './icons.svg#' + name);
+  svg.append(use);
+  return svg;
+}
+
 export function setupWaypointEditor(container, viaButton, stopButton) {
   const limit = 10;
   let serial = 0;
   let rows = [];
 
-  function button(label, action) {
+  function iconButton(name, label, action, className = '') {
     const element = document.createElement('button');
     element.type = 'button';
-    element.className = 'rh-button rh-secondary';
-    element.textContent = label;
+    element.className = className;
+    element.setAttribute('aria-label', label);
+    element.append(icon(name));
     element.addEventListener('click', action);
     return element;
   }
@@ -25,6 +37,13 @@ export function setupWaypointEditor(container, viaButton, stopButton) {
       const row = document.createElement('div');
       row.className = 'rh-waypoint';
       const number = index + 1;
+
+      const remove = iconButton('minus-circle', number + '. ara noktayı kaldır', () => {
+        const entries = read().filter((_, position) => position !== index);
+        render(entries, Math.min(index, entries.length - 1));
+        if (!entries.length) viaButton.focus();
+      }, 'rh-waypoint-remove');
+
       const place = document.createElement('div');
       place.className = 'rh-place';
       const location = document.createElement('input');
@@ -32,7 +51,7 @@ export function setupWaypointEditor(container, viaButton, stopButton) {
       location.required = true;
       location.maxLength = 160;
       location.autocomplete = 'off';
-      location.placeholder = 'İl veya ilçe adı';
+      location.placeholder = number + '. ara nokta';
       location.value = name;
       location.setAttribute('aria-label', number + '. ara nokta');
       location.setAttribute('role', 'combobox');
@@ -48,41 +67,44 @@ export function setupWaypointEditor(container, viaButton, stopButton) {
       place.append(location, list);
       setupPlaceSuggestions(location, list);
 
+      const extras = document.createElement('div');
+      extras.className = 'rh-waypoint-extras';
       const kind = document.createElement('select');
       kind.setAttribute('aria-label', number + '. noktanın türü');
-      kind.append(new Option('Üzerinden geç', 'via'), new Option('Mola', 'stop'));
+      kind.append(new Option('Geçiş', 'via'), new Option('Mola', 'stop'));
       kind.value = duration === 0 ? 'via' : 'stop';
       const minutes = document.createElement('input');
       minutes.type = 'number';
       minutes.min = '1';
       minutes.max = '1440';
       minutes.required = true;
+      minutes.inputMode = 'numeric';
       minutes.value = duration > 0 ? duration : 30;
       minutes.setAttribute('aria-label', number + '. mola süresi, dakika');
       const durationLabel = document.createElement('label');
-      durationLabel.append(minutes, ' dk');
+      durationLabel.append(minutes, 'dk');
       function updateKind() {
         durationLabel.hidden = kind.value === 'via';
         minutes.disabled = durationLabel.hidden;
       }
       kind.addEventListener('change', updateKind);
       updateKind();
+      extras.append(kind, durationLabel);
 
-      const controls = document.createElement('div');
-      controls.className = 'rh-waypoint-controls';
-      const move = offset => {
+      const move = document.createElement('div');
+      move.className = 'rh-waypoint-move';
+      const swap = offset => {
         const entries = read();
         [entries[index], entries[index + offset]] = [entries[index + offset], entries[index]];
         render(entries, index + offset);
       };
-      if (index > 0) controls.append(button('Yukarı', () => move(-1)));
-      if (index + 1 < values.length) controls.append(button('Aşağı', () => move(1)));
-      controls.append(button('Kaldır', () => {
-        const entries = read().filter((_, position) => position !== index);
-        render(entries, Math.min(index, entries.length - 1));
-        if (!entries.length) viaButton.focus();
-      }));
-      row.append(place, kind, durationLabel, controls);
+      const up = iconButton('chevron-up', number + '. noktayı yukarı taşı', () => swap(-1));
+      const down = iconButton('chevron-down', number + '. noktayı aşağı taşı', () => swap(1));
+      up.disabled = index === 0;
+      down.disabled = index + 1 >= values.length;
+      move.append(up, down);
+
+      row.append(remove, place, extras, move);
       return {row, location, kind, minutes};
     });
     container.replaceChildren(...rows.map(({row}) => row));

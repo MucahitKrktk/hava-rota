@@ -1,39 +1,47 @@
 <svg xmlns="http://www.w3.org/2000/svg">
-  <symbol id="route" viewBox="0 0 24 24">
-    <circle cx="5.5" cy="18.5" r="2.5"/>
-    <circle cx="18.5" cy="5.5" r="2.5"/>
-    <path d="M8 18.5h7a3.5 3.5 0 0 0 0-7H9a3 3 0 0 1 0-6h7"/>
-  </symbol>
-  <symbol id="pin" viewBox="0 0 24 24">
-    <path d="M19 10c0 5-7 10-7 10s-7-5-7-10a7 7 0 1 1 14 0Z"/>
-    <circle cx="12" cy="10" r="2"/>
-  </symbol>
-  <symbol id="start" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/></symbol>
-  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></symbol>
-  <symbol id="bookmark" viewBox="0 0 24 24"><path d="M6 5.5A1.5 1.5 0 0 1 7.5 4h9A1.5 1.5 0 0 1 18 5.5V20l-6-4-6 4Z"/></symbol>
-  <symbol id="link" viewBox="0 0 24 24"><path d="m10 14 4-4m-5.5 1.5-2 2a2.8 2.8 0 0 0 4 4l2-2m-1-7 2-2a2.8 2.8 0 0 1 4 4l-2 2"/></symbol>
-  <symbol id="bell" viewBox="0 0 24 24"><path d="M9.5 18a2.5 2.5 0 0 0 5 0M5 16h14c-2-1.5-2-3.5-2-6a5 5 0 0 0-10 0c0 2.5 0 4.5-2 6Z"/></symbol>
-  <symbol id="cloud-sun" viewBox="0 0 24 24"><path d="M8.8 10.5a3.9 3.9 0 1 1 7-2.4M12 2v1m6.5 2.5-.7.7M5.5 5.5l.7.7M5 10H4m2.5 9.5a3.5 3.5 0 0 1-.4-7 5 5 0 0 1 9.6 1h2.1a3 3 0 0 1 0 6Z"/></symbol>
-  <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+  <!-- Navigation and controls, drawn in the SF Symbols idiom: 24 px grid, 1.6 px round strokes. -->
+  <symbol id="chevron-left" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></symbol>
+  <symbol id="chevron-right" viewBox="0 0 24 24"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></symbol>
+  <symbol id="chevron-up" viewBox="0 0 24 24"><path d="m5.5 14.5 6.5-6.5 6.5 6.5"/></symbol>
+  <symbol id="chevron-down" viewBox="0 0 24 24"><path d="m5.5 9.5 6.5 6.5 6.5-6.5"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4.5 12h15m-6-6 6 6-6 6"/></symbol>
+  <symbol id="swap" viewBox="0 0 24 24"><path d="M8 4.5v15m0-15L4.5 8M8 4.5 11.5 8M16 19.5v-15m0 15 3.5-3.5M16 19.5 12.5 16"/></symbol>
   <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-  <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
-  <symbol id="play" viewBox="0 0 24 24"><path d="M8 5v14l11-7Z"/></symbol>
-  <symbol id="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
-  <symbol id="edit" viewBox="0 0 24 24"><path d="m5 16-.7 3.7L8 19l11-11-3-3ZM14 7l3 3"/></symbol>
-  <symbol id="sun" viewBox="0 0 24 24">
-    <circle cx="12" cy="12" r="4"/>
-    <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
-  </symbol>
-  <symbol id="cloud" viewBox="0 0 24 24"><path d="M6 17a4 4 0 0 1-.5-8 6 6 0 0 1 11.4 1H18a3.5 3.5 0 1 1 0 7Z"/></symbol>
-  <symbol id="fog" viewBox="0 0 24 24"><path d="M6 13a3.5 3.5 0 0 1 0-7 5 5 0 0 1 9.6 1.5H18a2.75 2.75 0 1 1 0 5.5H6Zm0 4h12m-9 4h6"/></symbol>
-  <symbol id="wind" viewBox="0 0 24 24"><path d="M3 8h12a2.5 2.5 0 1 0-2.5-2.5M3 12h16a2 2 0 1 1-2 2M3 16h8a2.5 2.5 0 1 1-2.5 2.5"/></symbol>
-  <symbol id="cold" viewBox="0 0 24 24"><path d="M10 14.5V5a2 2 0 0 1 4 0v9.5a4 4 0 1 1-4 0ZM12 9v8m5-9h3m-3 4h3"/></symbol>
-  <symbol id="freezing" viewBox="0 0 24 24"><path d="M12 3c2.3 3.3 5 6.6 5 9a5 5 0 0 1-10 0c0-2.4 2.7-5.7 5-9Zm0 14v4m-2-2h4"/></symbol>
-  <symbol id="storm" viewBox="0 0 24 24"><path d="M7 14H6a3.5 3.5 0 0 1 0-7 5.6 5.6 0 0 1 10.7 1H18a3 3 0 0 1 0 6h-2m-4-1-3 5h4l-2 4"/></symbol>
-  <symbol id="rain" viewBox="0 0 24 24">
-    <path d="M6 14a3.5 3.5 0 0 1-.4-7 5.5 5.5 0 0 1 10.7 1H18a3 3 0 0 1 0 6ZM8 17l-1 3m5-3-1 3m5-3-1 3"/>
-  </symbol>
-  <symbol id="snow" viewBox="0 0 24 24">
-    <path d="M12 3v18M4.2 7.5l15.6 9m0-9-15.6 9M9.5 5.5 12 8l2.5-2.5m-5 13L12 16l2.5 2.5"/>
-  </symbol>
+  <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="plus-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v8m-4-4h8"/></symbol>
+  <symbol id="minus-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/></symbol>
+  <symbol id="xmark" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11m0-11-11 11"/></symbol>
+  <symbol id="ellipsis" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="pencil" viewBox="0 0 24 24"><path d="m5 19 .6-3.8L16.8 4a1.7 1.7 0 0 1 2.4 0l.8.8a1.7 1.7 0 0 1 0 2.4L8.8 18.4ZM14.5 6.3l3.2 3.2"/></symbol>
+  <symbol id="location" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="mappin" viewBox="0 0 24 24"><path d="M18.5 10c0 4.6-6.5 10.5-6.5 10.5S5.5 14.6 5.5 10a6.5 6.5 0 1 1 13 0Z"/><circle cx="12" cy="10" r="2.2"/></symbol>
+  <symbol id="flag" viewBox="0 0 24 24"><path d="M6 20.5V4.5m0 0h11.5l-2.5 4 2.5 4H6"/></symbol>
+  <symbol id="calendar" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v3.5m7-3.5v3.5"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/></symbol>
+  <symbol id="bookmark" viewBox="0 0 24 24"><path d="M6.5 5.2A1.7 1.7 0 0 1 8.2 3.5h7.6a1.7 1.7 0 0 1 1.7 1.7v15.3L12 16.2l-5.5 4.3Z"/></symbol>
+  <symbol id="share" viewBox="0 0 24 24"><path d="M12 3.5v11m0-11L8.5 7M12 3.5 15.5 7M7 10.5H6a1.5 1.5 0 0 0-1.5 1.5v7A1.5 1.5 0 0 0 6 20.5h12a1.5 1.5 0 0 0 1.5-1.5v-7a1.5 1.5 0 0 0-1.5-1.5h-1"/></symbol>
+  <symbol id="link" viewBox="0 0 24 24"><path d="m10 14 4-4m-5.5 1.5-2 2a2.8 2.8 0 0 0 4 4l2-2m-1-7 2-2a2.8 2.8 0 0 1 4 4l-2 2"/></symbol>
+  <symbol id="bell" viewBox="0 0 24 24"><path d="M9.8 18.5a2.2 2.2 0 0 0 4.4 0M5.5 16.5h13c-1.6-1.4-2-3-2-5.3V10a4.5 4.5 0 0 0-9 0v1.2c0 2.3-.4 3.9-2 5.3Z"/></symbol>
+  <symbol id="map" viewBox="0 0 24 24"><path d="M3.5 6.5v13l5.5-2.5 6 2.5 5.5-2.5v-13L15 6.5 9 4ZM9 4v13m6-10.5v13"/></symbol>
+  <symbol id="scope" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 3v3m0 12v3m9-9h-3M6 12H3"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M4.5 9.5v-5h5m5 0h5v5m0 5v5h-5m-5 0h-5v-5"/></symbol>
+  <symbol id="collapse" viewBox="0 0 24 24"><path d="M9.5 4.5v5h-5m15 0h-5v-5m0 15v-5h5m-15 0h5v5"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="warning" viewBox="0 0 24 24"><path d="M12 4 3.5 19h17Zm0 6v4"/><circle cx="12" cy="16.5" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="checkmark" viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9"/></symbol>
+  <symbol id="route" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.5"/></symbol>
+
+  <!-- Weather -->
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10 1.4 1.4M5.6 18.4 7 17m10-10 1.4-1.4"/></symbol>
+  <symbol id="cloud" viewBox="0 0 24 24"><path d="M7 17.5a3.75 3.75 0 0 1-.4-7.5 5.5 5.5 0 0 1 10.6 1.2h.3a3.15 3.15 0 0 1 0 6.3Z"/></symbol>
+  <symbol id="cloud-sun" viewBox="0 0 24 24"><path d="M8.2 10.2a3.6 3.6 0 1 1 6.6-2.4M12 2.5v1.2m6 1.5-.8.8M5.2 5.2l.8.8M4.2 10h1.3M7 19.5a3.2 3.2 0 0 1-.4-6.4 4.6 4.6 0 0 1 8.9.9h1.8a2.75 2.75 0 0 1 0 5.5Z"/></symbol>
+  <symbol id="fog" viewBox="0 0 24 24"><path d="M7 13.5a3.25 3.25 0 0 1 0-6.5 4.8 4.8 0 0 1 9.2 1.4h.8a2.55 2.55 0 1 1 0 5.1H7Zm-1 3.5h12m-9 3.5h6"/></symbol>
+  <symbol id="wind" viewBox="0 0 24 24"><path d="M3.5 8.5h10.3a2.3 2.3 0 1 0-2.3-2.3M3.5 12.5h14.8a2 2 0 1 1-2 2M3.5 16.5h7.3a2.3 2.3 0 1 1-2.3 2.3"/></symbol>
+  <symbol id="cold" viewBox="0 0 24 24"><path d="M10 14.3V5.5a2 2 0 0 1 4 0v8.8a3.8 3.8 0 1 1-4 0ZM12 9.5v8m5-9.5h3m-3 4h3"/></symbol>
+  <symbol id="freezing" viewBox="0 0 24 24"><path d="M12 3.5c2.2 3.2 4.8 6.3 4.8 8.6a4.8 4.8 0 0 1-9.6 0c0-2.3 2.6-5.4 4.8-8.6Zm0 13.5v4m-2-2h4"/></symbol>
+  <symbol id="storm" viewBox="0 0 24 24"><path d="M7.5 14H6.8a3.4 3.4 0 0 1 0-6.8 5.4 5.4 0 0 1 10.4 1h.3a2.9 2.9 0 0 1 0 5.8h-1.3m-3.7-1-3 5h4l-2 4"/></symbol>
+  <symbol id="rain" viewBox="0 0 24 24"><path d="M6.8 14a3.4 3.4 0 0 1-.4-6.8 5.4 5.4 0 0 1 10.4 1h.3a2.9 2.9 0 0 1 0 5.8ZM8.5 17l-1 3m5-3-1 3m5-3-1 3"/></symbol>
+  <symbol id="snow" viewBox="0 0 24 24"><path d="M12 3.5v17M4.6 7.75l14.8 8.5m0-8.5-14.8 8.5M9.6 5.8 12 8.2l2.4-2.4m-4.8 12.4L12 15.8l2.4 2.4"/></symbol>
 </svg>

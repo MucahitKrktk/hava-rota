@@ -44,9 +44,37 @@ function element(tag, text, className) {
   return node;
 }
 
-function button(text, click) {
-  const node = element('button', text, 'rh-button');
+function button(text, click, className = 'rh-button rh-tinted rh-secondary') {
+  const node = element('button', text, className);
   node.type = 'button';
+  node.addEventListener('click', click);
+  return node;
+}
+
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'rh-icon');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', './icons.svg#' + name);
+  svg.append(use);
+  return svg;
+}
+
+function removeButton(label, click) {
+  const node = element('button', '', 'rh-icon-button rh-remove');
+  node.type = 'button';
+  node.setAttribute('aria-label', label);
+  node.append(icon('xmark'));
+  node.addEventListener('click', click);
+  return node;
+}
+
+function rowButton(title, detail, click) {
+  const node = element('button', '', 'rh-row-button');
+  node.type = 'button';
+  node.append(element('span', title), element('small', detail));
   node.addEventListener('click', click);
   return node;
 }
@@ -176,12 +204,13 @@ export function setupTripExtras({byId, time, turkeyDate, condition, snapshot, lo
     byId('saved').hidden = saved.length === 0;
     byId('saved-list').replaceChildren(...saved.map(item => {
       const row = element('li', '');
-      row.append(element('span', routeName(item) + ' · ' + displayDate.format(new Date(item.date + 'T' + item.time + ':00+03:00'))),
-        button('Formda aç', () => {
+      const when = displayDate.format(new Date(item.date + 'T' + item.time + ':00+03:00'));
+      const stops = item.stops.length ? ' · ' + item.stops.length + ' ara nokta' : '';
+      row.append(rowButton(routeName(item), when + stops, () => {
           loadTrip(item);
           byId('origin').focus();
         }),
-        button('Kaldır', () => {
+        removeButton(routeName(item) + ' kaydını kaldır', () => {
           try {
             writeList(savedKey, savedRoutes().filter(route => JSON.stringify(route) !== JSON.stringify(item)));
             renderSaved();
@@ -316,8 +345,9 @@ export function setupTripExtras({byId, time, turkeyDate, condition, snapshot, lo
       byId('reminder-summary').textContent = 'Yolculuk hatırlatmaları' + (changed ? ' · ' + changed + ' hava değişikliği' : '');
       byId('reminder-list').replaceChildren(...current.map(item => {
         const row = element('li', '');
-        row.append(element('span', item.name + ' · ' + (item.view ? reminderLabel(item.view) : 'Kontrol bekleniyor')),
-          button('Kaldır', () => cancelReminder(item)));
+        const label = element('span', '', 'rh-row-button rh-row-static');
+        label.append(element('span', item.name), element('small', item.view ? reminderLabel(item.view) : 'Kontrol bekleniyor'));
+        row.append(label, removeButton(item.name + ' hatırlatmasını kaldır', () => cancelReminder(item)));
         return row;
       }));
     } catch {

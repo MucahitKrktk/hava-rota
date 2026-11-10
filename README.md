@@ -13,7 +13,7 @@ mvn -f backend/pom.xml spring-boot:run
 
 Tarayıcıda [RotaHava](http://127.0.0.1:8080/index.html) adresini aç. Başlangıç ve varış için Türkiye’de bir il veya ilçe adı gir. Aynı adlı ilçeleri `Merkez, İl` biçimiyle ayırabilirsin. Çıkış tarihi ve saati Türkiye saatine göredir. Mola seçiminde il adı o ilin merkezindeki bir durak olarak kullanılır ve güzergâh yeniden hesaplanır.
 
-İl ve ilçe önerileri yazarken görünür. Sonuçta **Yolda hava** kutusundan ilgili il kartına ve haritadaki kesime gidebilir, **Saati karşılaştır** ile aynı rotayı ve molaları iki farklı çıkış saati için görebilirsin. Kayıtlı rotalar tarayıcıda saklanır. Paylaşım bağlantısı, açıldığı RotaHava adresinde formu rota bilgileriyle doldurur.
+İl ve ilçe önerileri yazarken görünür. Arayüz Apple Human Interface Guidelines'a göre kurulmuştur: harita tuval, yan panel plan → sonuç → il detayı sayfaları arasında gezinir; telefonda panel haritanın altında bir sayfa olarak açılır. Sonuçta **Yolda hava** listesinden ilgili ilin detayına ve haritadaki kesime gidebilir, **Karşılaştır** ile aynı rotayı ve molaları iki farklı çıkış saati için görebilirsin. Kayıtlı rotalar tarayıcıda saklanır. Paylaşım bağlantısı, açıldığı RotaHava adresinde formu rota bilgileriyle doldurur.
 
 **Hatırlat**, Java sunucusuna çıkıştan önce tahmini yeniden kontrol etme görevi verir. Sunucu çalıştığı sürece kontrol tarayıcı kapalıyken de yapılır. Sonucu uygulamaya döndüğünde hatırlatmalar listesinde görürsün. Cihaz bildirimi için desteklenen tarayıcıda uygulamanın açık olması ve bildirim izni gerekir. Sunucu kayıtlarının varsayılan yolu `./data/reminders.json` olup `rotahava.reminders-file` ile değiştirilebilir.
 
