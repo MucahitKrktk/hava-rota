@@ -1,0 +1,6 @@
+.DS_Store
+.idea/
+.vscode/
+backend/target/
+data/
+backend/data/

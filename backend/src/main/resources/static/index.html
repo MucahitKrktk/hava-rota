@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f1f4f8">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="description" content="Güzergâhındaki illerin tahmini geçiş saatlerini ve yol üzerindeki hava durumunu gör.">
+  <title>RotaHava</title>
+  <link rel="stylesheet" href="./styles.css?v=mavi-gri">
+  <script type="module" src="./app.js?v=mavi-gri"></script>
+</head>
+<body>
+<main id="rota-hava-cities">
+  <header class="rh-header">
+    <span class="rh-logo" aria-hidden="true"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#route"></use></svg></span>
+    <span class="rh-brand">Rota<span>Hava</span></span>
+    <span class="rh-demo" id="rh-demo" hidden>Demo verisi</span>
+    <span class="rh-header-label">Yolculuk planlayıcı</span>
+  </header>
+  <details id="rh-reminders" class="rh-shelf" hidden>
+    <summary id="rh-reminder-summary">Yolculuk hatırlatmaları</summary>
+    <ul id="rh-reminder-list" class="rh-shelf-list"></ul>
+  </details>
+  <section id="rh-entry" class="rh-entry" aria-labelledby="rh-entry-title">
+    <div class="rh-entry-story">
+      <span class="rh-eyebrow"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#pin"></use></svg> Türkiye genelinde</span>
+      <h1 id="rh-entry-title">Rota hava durumu</h1>
+      <p class="rh-entry-intro">Yol boyunca, tahmini geçiş saatlerinde beklenen havayı gör.</p>
+      <figure class="rh-entry-art">
+        <svg viewBox="0 0 520 220" role="img" aria-label="Türkiye'nin 81 ilinin sınırları">
+          <g id="rh-entry-outline"></g>
+          <path id="rh-entry-boundaries"></path>
+        </svg>
+        <figcaption>Türkiye · 81 il <a href="https://www.geoboundaries.org/api/current/gbOpen/TUR/ADM1/" target="_blank" rel="noopener noreferrer">geoBoundaries</a></figcaption>
+      </figure>
+    </div>
+    <div class="rh-plan-card">
+      <div class="rh-plan-heading">
+        <span class="rh-plan-icon" aria-hidden="true"><svg class="rh-icon" focusable="false"><use href="./icons.svg#route"></use></svg></span>
+        <div><h2>Rotanı planla</h2><p>Başlangıç, varış ve çıkış zamanı</p></div>
+      </div>
+      <form id="rh-form">
+        <fieldset id="rh-fields" class="rh-fields">
+          <legend class="rh-visually-hidden">Yolculuk bilgileri</legend>
+          <div class="rh-field rh-place">
+            <label for="rh-origin">Başlangıç</label>
+            <span class="rh-field-control"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#start"></use></svg><input id="rh-origin" name="origin" type="text" placeholder="Nereden?" maxlength="160" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="rh-origin-options" required></span>
+            <ul id="rh-origin-options" class="rh-place-options" role="listbox" aria-label="Başlangıç önerileri" hidden></ul>
+          </div>
+          <div class="rh-field rh-place">
+            <label for="rh-destination">Varış</label>
+            <span class="rh-field-control"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#pin"></use></svg><input id="rh-destination" name="destination" type="text" placeholder="Nereye?" maxlength="160" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="rh-destination-options" required></span>
+            <ul id="rh-destination-options" class="rh-place-options" role="listbox" aria-label="Varış önerileri" hidden></ul>
+          </div>
+          <label class="rh-field">
+            <span>Çıkış tarihi</span>
+            <span class="rh-field-control"><input id="rh-date" name="date" type="date" required></span>
+          </label>
+          <label class="rh-field">
+            <span>Çıkış saati</span>
+            <span class="rh-field-control"><input id="rh-departure" name="time" type="time" required></span>
+          </label>
+          <div class="rh-waypoint-editor">
+            <p id="rh-waypoint-help" class="rh-form-note">Ara noktaları geçeceğin sırada ekle. Geçiş noktası mola süresi eklemez.</p>
+            <div id="rh-waypoints" aria-describedby="rh-waypoint-help"></div>
+            <button class="rh-button rh-secondary" id="rh-via" type="button">Üzerinden geç</button>
+            <button class="rh-button rh-secondary" id="rh-entry-add" type="button">Mola ekle</button>
+          </div>
+          <div class="rh-form-actions">
+            <button class="rh-button rh-primary" id="rh-submit" type="submit"><span id="rh-submit-label">Rotayı hesapla</span><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#arrow"></use></svg></button>
+            <button class="rh-button rh-secondary" id="rh-fill-example" type="button">Örnek rota doldur</button>
+          </div>
+        </fieldset>
+        <p class="rh-form-note">İl veya ilçe adıyla ara. Saatler Türkiye saatidir.</p>
+        <p id="rh-entry-status" class="rh-entry-status" role="status"></p>
+        <button class="rh-button rh-secondary" id="rh-entry-route-reset" type="button" hidden>Yeni yol hesapla</button>
+      </form>
+      <details id="rh-saved" class="rh-shelf rh-saved" hidden>
+        <summary>Kayıtlı rotalar</summary>
+        <ul id="rh-saved-list" class="rh-shelf-list"></ul>
+      </details>
+    </div>
+  </section>
+  <section id="rh-results" aria-labelledby="rh-route-title" hidden>
+    <div class="rh-controls">
+      <div class="rh-trip">
+        <h1 id="rh-route-title" tabindex="-1"><span id="rh-route-origin"></span><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#arrow"></use></svg><span id="rh-route-destination"></span></h1>
+        <p><span id="rh-count">— il</span> <span aria-hidden="true">·</span> Seçilen çıkış <strong id="rh-route-departure">—</strong></p>
+      </div>
+      <div class="rh-arrival-stat">
+        <svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#clock"></use></svg>
+        <div><span>Tahmini varış</span><strong id="rh-arrival">—</strong></div>
+      </div>
+      <p class="rh-route-timing">Geçiş ve varış saatleri tahminidir. Hesaplama canlı trafik verisi kullanmaz.</p>
+    </div>
+  <div class="rh-feedback">
+    <p id="rh-status" role="status"></p>
+    <button class="rh-button" id="rh-retry" type="button" hidden>Tekrar dene</button>
+  </div>
+  <section id="rh-route-summary" class="rh-route-summary" aria-labelledby="rh-summary-title" hidden>
+    <h2 id="rh-summary-title"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#cloud-sun"></use></svg> Yolda hava</h2>
+    <ul id="rh-weather-highlights"></ul>
+    <p id="rh-coverage"></p>
+  </section>
+  <div class="rh-action-bar">
+    <div class="rh-actions">
+      <button class="rh-button" id="rh-edit" type="button"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#edit"></use></svg> Rotayı düzenle</button>
+      <button class="rh-button" id="rh-add" type="button" disabled><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#plus"></use></svg> Mola ekle</button>
+      <button class="rh-button" id="rh-route-choices" type="button" aria-expanded="false" aria-controls="rh-route-options" disabled>Rota seçenekleri</button>
+    </div>
+    <div id="rh-trip-tools" class="rh-trip-tools" hidden>
+      <button class="rh-button rh-tool-primary" type="button" id="rh-compare" aria-expanded="false" aria-controls="rh-comparison"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#clock"></use></svg> Saati karşılaştır</button>
+      <button class="rh-button rh-secondary" type="button" id="rh-save"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#bookmark"></use></svg> Rotayı kaydet</button>
+      <button class="rh-button rh-secondary" type="button" id="rh-share"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#link"></use></svg> Bağlantıyı kopyala</button>
+      <button class="rh-button rh-secondary" type="button" id="rh-remind" aria-expanded="false" aria-controls="rh-remind-form"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#bell"></use></svg> Hatırlat</button>
+      <p id="rh-tool-status" class="rh-tool-status" role="status"></p>
+      <label id="rh-share-fallback" class="rh-tool-status" hidden>Rota bağlantısı
+        <input id="rh-share-link" type="url" readonly>
+      </label>
+      <section id="rh-comparison" class="rh-tool-panel" aria-label="Çıkış saati karşılaştırması" hidden>
+        <p id="rh-compare-status" role="status"></p>
+        <div id="rh-compare-options" class="rh-compare-options"></div>
+      </section>
+      <form id="rh-remind-form" class="rh-tool-panel rh-remind-form" hidden>
+        <label for="rh-lead">Hava tahminini yeniden kontrol et</label>
+        <select id="rh-lead">
+          <option value="30">Çıkıştan 30 dakika önce</option>
+          <option value="60" selected>Çıkıştan 1 saat önce</option>
+          <option value="120">Çıkıştan 2 saat önce</option>
+        </select>
+        <button class="rh-button" type="submit">Hatırlatma kur</button>
+        <p>Sunucu tahmini kontrol eder. Uygulama açıksa ve bildirim izni verdiysen telefonunda veya bilgisayarında uyarı görürsün.</p>
+      </form>
+    </div>
+    <div id="rh-stops" class="rh-stops"></div>
+  </div>
+  <section id="rh-route-options" class="rh-tool-panel" aria-labelledby="rh-route-options-title" hidden>
+    <h2 id="rh-route-options-title">Hangi yoldan gideceksin?</h2>
+    <p id="rh-route-options-status" class="rh-form-note" role="status"></p>
+    <div id="rh-route-options-list" class="rh-compare-options"></div>
+  </section>
+  <div class="rh-overview" id="rh-overview" aria-busy="false">
+    <div class="rh-map-column">
+      <div class="rh-map-legend" id="rh-map-legend" hidden>
+        <p>Yolda hava <span>· yaklaşık kesimler</span></p>
+        <ul id="rh-map-weather-key"></ul>
+      </div>
+    <div class="rh-map" id="rh-map" tabindex="0" role="region" aria-label="Rota haritası" aria-describedby="rh-map-help">
+      <p id="rh-map-help" class="rh-visually-hidden">Haritayı ok tuşlarıyla kaydırabilir, yakınlaştırma düğmelerini kullanabilirsin.</p>
+      <svg class="rh-geo rh-map-fallback" aria-hidden="true" focusable="false"><g id="rh-borders"></g></svg>
+      <div id="rh-map-tiles" class="rh-map-tiles" aria-hidden="true"></div>
+      <svg class="rh-geo" id="rh-geo" role="img" aria-label="Türkiye haritasında seçilen güzergâh">
+        <g id="rh-province-overlay"><path id="rh-province-lines" vector-effect="non-scaling-stroke"/></g>
+        <g id="rh-province-labels" aria-hidden="true"></g>
+        <path id="rh-route-edge" class="rh-route-edge"/>
+        <path id="rh-route-line" class="rh-route-line"/>
+        <g id="rh-route-selected"></g>
+        <g id="rh-route-weather"></g>
+        <g id="rh-route-labels"></g>
+        <g id="rh-weather-markers"></g>
+        <g id="rh-traveler" visibility="hidden"><circle r="8" class="rh-traveler-outer"/><circle r="3" class="rh-traveler-inner"/></g>
+      </svg>
+      <div class="rh-map-meta">
+        <button type="button" class="rh-button rh-play" id="rh-road-layer" aria-pressed="false">Yol detayları</button>
+        <div class="rh-map-actions">
+          <button type="button" id="rh-map-size" class="rh-button rh-play" aria-expanded="false" aria-controls="rh-geo">Büyüt</button>
+          <button type="button" id="rh-play" class="rh-button rh-play" disabled><span id="rh-play-icon" aria-hidden="true"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#play"></use></svg></span><span id="rh-play-label">Rotayı oynat</span></button>
+        </div>
+      </div>
+      <div class="rh-map-tools" role="group" aria-label="Harita kontrolleri">
+        <button type="button" class="rh-button rh-play" id="rh-zoom-in" aria-label="Haritayı yakınlaştır">+</button>
+        <button type="button" class="rh-button rh-play" id="rh-zoom-out" aria-label="Haritayı uzaklaştır">−</button>
+        <button type="button" class="rh-button rh-play" id="rh-map-fit">Rotaya dön</button>
+      </div>
+      <div class="rh-map-footer">
+        <output id="rh-play-time" aria-live="off"></output>
+        <div class="rh-map-credit"><span id="rh-tile-status" role="status" hidden>Yol haritası yüklenemedi</span>
+          <a id="rh-tile-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" hidden>© OpenStreetMap</a>
+          <a href="https://www.geoboundaries.org/api/current/gbOpen/TUR/ADM1/" target="_blank" rel="noopener noreferrer">İl sınırları</a>
+        </div>
+      </div>
+    </div>
+    </div>
+    <div class="rh-side">
+      <div id="rh-detail-home">
+      <div id="rh-detail">
+      <section id="rh-weather" class="rh-weather" data-weather="unavailable" aria-label="Seçilen şehrin hava tahmini">
+      <div id="rh-sky" class="rh-sky" aria-hidden="true"></div>
+      <div class="rh-weather-content" id="rh-weather-content" aria-live="polite">
+        <div class="rh-kicker"><span>Hava tahmini</span><span id="rh-scene-time">—</span>
+          <button class="rh-button rh-detail-close" id="rh-detail-close" type="button" aria-label="Hava detayını kapat"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#close"></use></svg></button>
+        </div>
+        <h3 id="rh-scene-city" tabindex="-1">Rota havası</h3>
+        <div class="rh-temperature" id="rh-scene-temp">—</div>
+        <div class="rh-condition"><span class="rh-symbol" id="rh-scene-icon" aria-hidden="true"></span><span id="rh-scene-label">Tahmin bekleniyor</span></div>
+        <p id="rh-scene-note"></p>
+        <div id="rh-scene-signals" class="rh-weather-signals"></div>
+        <dl id="rh-scene-metrics" class="rh-weather-metrics"></dl>
+      </div>
+      </section>
+      <div class="rh-detail-actions">
+        <button class="rh-button rh-secondary" id="rh-show-segment" type="button">Haritada göster</button>
+        <button class="rh-button rh-secondary" id="rh-detail-edit" type="button">Rotayı düzenle</button>
+      </div>
+      <details id="rh-visit-details" class="rh-visit-details" hidden>
+        <summary id="rh-visit-summary"></summary>
+        <ul id="rh-visit-list"></ul>
+      </details>
+      </div>
+      </div>
+      <div class="rh-timeline">
+        <div class="rh-timeline-heading"><h2>Güzergâhtaki iller</h2><span>Tahmini geçiş saatleri · Türkiye saati</span></div>
+        <p id="rh-short-crossing-note" class="rh-timeline-note" hidden>Yolun il sınırları içinde kaldığı kısa kesimler de listede yer alır.</p>
+        <ol id="rh-cities" class="rh-cities" aria-label="Rota sırasına göre şehir tahminleri"></ol>
+        <div class="rh-hide-feedback" id="rh-hide-feedback" hidden>
+          <p id="rh-hide-message" role="status"></p>
+          <button class="rh-button rh-secondary" id="rh-undo-hide" type="button">Geri al</button>
+        </div>
+        <details id="rh-hidden-cities" hidden>
+          <summary>Gizlenen kartlar</summary>
+          <ul id="rh-hidden-list" class="rh-shelf-list"></ul>
+        </details>
+      </div>
+    </div>
+  </div>
+    <footer class="rh-sources">
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
+      <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener noreferrer">Haritayı düzelt</a>
+      <a href="https://www.geoboundaries.org/api/current/gbOpen/TUR/ADM1/" target="_blank" rel="noopener noreferrer">İl sınırları: geoBoundaries</a>
+      <a href="https://www.naturalearthdata.com/downloads/110m-cultural-vectors/" target="_blank" rel="noopener noreferrer">Temel sınırlar: Natural Earth</a>
+      <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Hava tahmini: Open-Meteo</a>
+    </footer>
+  </section>
+</main>
+</body>
+</html>
