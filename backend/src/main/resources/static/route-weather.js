@@ -1,11 +1,11 @@
 const signals = {
-  THUNDERSTORM: {label: 'Gök gürültülü sağanak', icon: 'storm', color: '#af52de', priority: 8},
-  FREEZING_RAIN: {label: 'Donan yağış', icon: 'freezing', color: '#5856d6', priority: 7},
-  SNOW: {label: 'Kar', icon: 'snow', color: '#32ade6', priority: 6},
-  FOG: {label: 'Sis veya düşük görüş', icon: 'fog', color: '#8e8e93', priority: 5},
-  RAIN: {label: 'Yağmur', icon: 'rain', color: '#007aff', priority: 4},
-  WIND: {label: 'Kuvvetli rüzgâr hamlesi', icon: 'wind', color: '#ff9500', priority: 3},
-  COLD: {label: '0 °C altı', icon: 'cold', color: '#30b0c7', priority: 2},
+  THUNDERSTORM: {label: 'Gök gürültülü sağanak', icon: 'storm', color: '#b18cff', priority: 8},
+  FREEZING_RAIN: {label: 'Donan yağış', icon: 'freezing', color: '#8c92ff', priority: 7},
+  SNOW: {label: 'Kar', icon: 'snow', color: '#9fe0ff', priority: 6},
+  FOG: {label: 'Sis veya düşük görüş', icon: 'fog', color: '#dde4eb', priority: 5},
+  RAIN: {label: 'Yağmur', icon: 'rain', color: '#5aa2ff', priority: 4},
+  WIND: {label: 'Kuvvetli rüzgâr hamlesi', icon: 'wind', color: '#ff8f5e', priority: 3},
+  COLD: {label: '0 °C altı', icon: 'cold', color: '#59d0c8', priority: 2},
 };
 
 const intensityLabels = {

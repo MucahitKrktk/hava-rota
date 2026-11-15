@@ -57,7 +57,7 @@ function icon(name) {
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
   const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  use.setAttribute('href', './icons.svg#' + name);
+  use.setAttribute('href', './icons.svg?v=gece16#' + name);
   svg.append(use);
   return svg;
 }
@@ -101,7 +101,7 @@ function routeName(trip) {
   return trip.origin + ' → ' + trip.destination;
 }
 
-export function setupTripExtras({byId, time, turkeyDate, condition, snapshot, loadTrip, useTime}) {
+export function setupTripExtras({byId, time, turkeyDate, condition, band, snapshot, loadTrip, useTime}) {
   const comparison = byId('comparison');
   let comparisonRequest;
   let reminderCheckInProgress = false;
@@ -126,44 +126,74 @@ export function setupTripExtras({byId, time, turkeyDate, condition, snapshot, lo
   }
 
   function compareCards(options) {
-    const [base, ...alternatives] = options;
-    return [base, ...alternatives].map((option, index) => {
+    const [base] = options;
+    const earliest = Math.min(...options.map(option => Date.parse(option.departureAt)));
+    const latest = Math.max(...options.map(option => Date.parse(option.arrivalAt)));
+    return options.map((option, index) => {
       const card = element('article', '', 'rh-compare-card');
+      card.dataset.current = String(index === 0);
       const available = option.provinces.filter(visit => condition(visit.highlight.forecast).priority >= 0);
-      card.append(element('h3', time(option.departureAt) + (index === 0 ? ' · Seçilen' : '')),
-        element('p', 'Tahmini varış ' + time(option.arrivalAt)));
-      const notes = option.provinces.flatMap((visit, position) => {
+      const head = element('div', '', 'rh-compare-head');
+      const title = element('div', '');
+      title.append(element('h3', time(option.departureAt)), element('p', 'varış ' + time(option.arrivalAt)));
+      head.append(title, index === 0 ? element('span', 'Seçilen', 'rh-tag') : button('Bu saati kullan', () => {
+        const at = new Date(option.departureAt);
+        useTime(turkeyDate(at), localClock.format(at));
+      }));
+      // Every bar shares one clock axis, so the same hour lines up across the cards.
+      const departure = Date.parse(option.departureAt);
+      const arrival = Date.parse(option.arrivalAt);
+      const track = element('div', '', 'rh-compare-track');
+      const bar = element('div', '', 'rh-compare-bar');
+      bar.style.left = (departure - earliest) / (latest - earliest) * 100 + '%';
+      bar.style.width = (arrival - departure) / (latest - earliest) * 100 + '%';
+      bar.setAttribute('role', 'img');
+      bar.setAttribute('aria-label', 'İl il hava: ' + option.provinces.map(visit =>
+        visit.province.name + ' ' + condition(visit.highlight.forecast).label).join(', '));
+      bar.append(...option.provinces.map((visit, position) => {
+        const piece = element('span', '');
+        const until = position + 1 < option.provinces.length ? Date.parse(option.provinces[position + 1].from) : arrival;
+        piece.style.flex = Math.max(0, until - Date.parse(visit.from)) / 60000 + ' 1 0';
+        const stretch = band(visit.highlight.forecast);
+        if (stretch.key !== 'none') piece.style.background = stretch.color;
+        piece.title = visit.province.name + ' · ' + condition(visit.highlight.forecast).label;
+        return piece;
+      }));
+      track.append(bar);
+      const notes = new Map();
+      option.provinces.forEach((visit, position) => {
         const weather = condition(visit.highlight.forecast);
         const original = condition(base.provinces[position]?.highlight.forecast);
-        if (weather.priority < 0 || visit.province.code === 'OUTSIDE') return [];
+        if (weather.priority < 0 || visit.province.code === 'OUTSIDE') return;
+        const color = band(visit.highlight.forecast).color;
         if (index === 0 && weather.priority >= 2) {
-          return [visit.province.name + ' · ' + weather.label + ' · ' + time(visit.highlight.at)];
+          notes.set(visit.province.name + ' · ' + weather.label + ' · ' + time(visit.highlight.at), color);
         }
         if (index > 0 && weather !== original && (weather.priority >= 2 || original.priority >= 2)) {
-          return [visit.province.name + ' · ' + original.label + ' → ' + weather.label + ' · ' + time(visit.highlight.at)];
+          notes.set(visit.province.name + ' · ' + original.label + ' → ' + weather.label + ' · ' + time(visit.highlight.at), color);
         }
-        return [];
       });
-      if (notes.length) {
+      card.append(head, track);
+      if (notes.size) {
         const list = element('ul', '');
-        list.append(...[...new Set(notes)].map(note => element('li', note)));
+        list.append(...[...notes].map(([note, color]) => {
+          const item = element('li', note);
+          item.style.setProperty('--dot', color);
+          return item;
+        }));
         card.append(list);
       }
       if (!available.length) card.append(element('p', 'Bu saat için rota tahmini yok.'));
       else if (available.length < option.provinces.length) card.append(element('p', 'Rotanın bir kısmı için tahmin yok.'));
-      else if (!notes.length) card.append(element('p', index ? 'Öne çıkan hava koşulu aynı.' : 'Yağış veya sis öne çıkmıyor.'));
-      if (index > 0) {
-        card.append(button('Bu saati kullan', () => {
-          const at = new Date(option.departureAt);
-          useTime(turkeyDate(at), localClock.format(at));
-        }));
-      }
-      return card;
-    });
+      else if (!notes.size) card.append(element('p', index ? 'Öne çıkan hava koşulu aynı.' : 'Yağış veya sis öne çıkmıyor.'));
+      return {card, departure};
+    }).sort((a, b) => a.departure - b.departure).map(({card}) => card);
   }
 
   byId('compare').addEventListener('click', async () => {
     const open = comparison.hidden;
+    message('');
+    byId('share-fallback').hidden = true;
     toggle(byId('compare'), comparison, open);
     comparisonRequest?.abort();
     if (!open) return;
@@ -223,6 +253,7 @@ export function setupTripExtras({byId, time, turkeyDate, condition, snapshot, lo
   }
 
   byId('save').addEventListener('click', () => {
+    byId('share-fallback').hidden = true;
     const current = normalizeTrip(snapshot());
     if (!current) return;
     const saved = savedRoutes();
@@ -248,14 +279,39 @@ export function setupTripExtras({byId, time, turkeyDate, condition, snapshot, lo
     if (!current) return;
     const url = new URL(location.pathname, location.origin);
     url.hash = 'rota=' + encodeURIComponent(JSON.stringify(current));
+    byId('share-fallback').hidden = true;
+    message('');
+    // On a phone the system share sheet is what "Paylaş" means; elsewhere the link goes to the clipboard.
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+      try {
+        await navigator.share({title: 'RotaHava · ' + routeName(current), url: url.href});
+        return;
+      } catch (error) {
+        if (error?.name === 'AbortError') return;
+      }
+    }
     try {
       await navigator.clipboard.writeText(url.href);
       message('Rota bağlantısı kopyalandı.');
+      return;
     } catch {
-      byId('share-fallback').hidden = false;
-      byId('share-link').value = url.href;
-      byId('share-link').focus();
-      byId('share-link').select();
+      // Some browsers and embedded views refuse the clipboard API; the selection-based copy often still works.
+    }
+    byId('share-fallback').hidden = false;
+    byId('share-link').value = url.href;
+    byId('share-link').focus();
+    byId('share-link').select();
+    let copied = false;
+    try {
+      copied = document.execCommand('copy');
+    } catch {
+      copied = false;
+    }
+    if (copied) {
+      byId('share-fallback').hidden = true;
+      message('Rota bağlantısı kopyalandı.');
+    } else {
+      message('Bağlantı kopyalanamadı. Aşağıdan seçip kopyalayabilirsin.');
     }
   });
 
@@ -358,6 +414,8 @@ export function setupTripExtras({byId, time, turkeyDate, condition, snapshot, lo
   }
 
   byId('remind').addEventListener('click', () => {
+    message('');
+    byId('share-fallback').hidden = true;
     toggle(byId('remind'), byId('remind-form'), byId('remind-form').hidden);
   });
 

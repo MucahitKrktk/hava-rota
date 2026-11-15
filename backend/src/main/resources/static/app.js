@@ -2,10 +2,10 @@ import countries from './map-data.js';
 import provinceMap from './province-map-data.js';
 import provinceLabels from './province-label-data.js?v=il-adlari';
 import {setupMapTiles} from './map-tiles.js';
-import {weatherText, weatherSignals, signalStrength} from './route-weather.js?v=mavi-gri';
+import {weatherText, weatherSignals, signalStrength} from './route-weather.js?v=gece';
 import {setupPlaceSuggestions} from './place-suggestions.js';
-import {setupWaypointEditor} from './waypoint-editor.js';
-import {setupTripExtras} from './trip-extras.js?v=cikis-saati';
+import {setupWaypointEditor} from './waypoint-editor.js?v=gece16';
+import {setupTripExtras} from './trip-extras.js?v=gece16';
 
 const byId = id => document.getElementById('rh-' + id);
 const geo = byId('geo');
@@ -41,6 +41,16 @@ const conditions = {
   UNAVAILABLE: {priority: -1, kind: 'unavailable', label: 'Tahmin yok'},
 };
 
+const bandKinds = {
+  CLEAR: {key: 'CLEAR', color: '#f2c14e', tint: '#f2c14e', label: 'Açık'},
+  CLOUDY: {key: 'CLOUDY', color: '#3a424b', tint: '#a7afb7', label: 'Bulutlu'},
+  UNAVAILABLE: {key: 'none', color: 'transparent', tint: '#808a94', label: 'Tahmin yok'},
+};
+const stopKind = {key: 'stop', color: 'transparent', label: 'Mola'};
+const ribbonSlots = [byId('ribbon-panel'), byId('ribbon-dock')];
+const wideLayout = matchMedia('(min-width: 761px)');
+
+let ribbon = null;
 let trip = null;
 let plan = null;
 let visits = [];
@@ -91,8 +101,10 @@ function updateDepartureFields() {
   const time = timeFormatter.format(nextMinute);
   departureDate.min = date;
   if (followCurrentDeparture) {
-    departureDate.value = date;
-    departureTime.value = time;
+    // Leave headroom: a departure of "this minute" expires while the plan is still on screen.
+    const soon = new Date(Math.ceil((Date.now() + 10 * minute) / (5 * minute)) * 5 * minute);
+    departureDate.value = turkeyDate(soon);
+    departureTime.value = timeFormatter.format(soon);
   }
   departureTime.min = departureDate.value === date ? time : '';
 }
@@ -102,7 +114,8 @@ function time(value) {
   const clock = timeFormatter.format(date);
   return turkeyDate(date) === trip?.date
     ? clock
-    : clock + ' · ' + date.toLocaleDateString('tr-TR', {timeZone: turkeyTime, day: 'numeric', month: 'short'});
+    : clock + ' · ' + date.toLocaleDateString('tr-TR', {timeZone: turkeyTime, day: 'numeric', month: 'short'})
+      .replace(' ', ' ');
 }
 
 function condition(forecast) {
@@ -110,7 +123,52 @@ function condition(forecast) {
 }
 
 function temperature(forecast) {
-  return Number.isFinite(forecast?.temperatureC) ? numberFormatter.format(forecast.temperatureC) + ' °C' : '—';
+  return Number.isFinite(forecast?.temperatureC) ? numberFormatter.format(forecast.temperatureC) + '°' : '—';
+}
+
+// The colour a stretch of road takes in the ribbon, the list rail and the comparison bars.
+function band(forecast) {
+  const signal = weatherSignals(forecast)[0];
+  if (signal) return {key: signal.key, color: signal.color, tint: signal.color, label: signal.key === 'FOG' ? 'Sis' : signal.label};
+  return bandKinds[forecast?.condition] ?? bandKinds.UNAVAILABLE;
+}
+
+function tint(forecast) {
+  const own = weatherSignals(forecast).find(signal => signal.key === forecast?.condition);
+  return own?.color ?? (bandKinds[forecast?.condition] ?? bandKinds.UNAVAILABLE).tint;
+}
+
+// A clear sky after dark is a moon, not a sun. Sunrise and sunset come from the date and the longitude
+// (NOAA-style approximation at Turkey's mean latitude), so a summer evening stays light until late.
+function weatherIcon(forecast, at, longitude = 35) {
+  const symbol = condition(forecast).icon;
+  if (symbol !== 'sun' || !at) return symbol;
+  const date = new Date(at);
+  const day = (Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+    - Date.UTC(date.getUTCFullYear(), 0, 0)) / 86_400_000;
+  const radians = Math.PI / 180;
+  const declination = 23.44 * radians * Math.sin(2 * Math.PI * (284 + day) / 365);
+  const yearAngle = 2 * Math.PI * (day - 81) / 364;
+  const equationOfTime = 9.87 * Math.sin(2 * yearAngle) - 7.53 * Math.cos(yearAngle) - 1.5 * Math.sin(yearAngle);
+  const latitude = 39 * radians;
+  const cosine = (Math.sin(-.833 * radians) - Math.sin(latitude) * Math.sin(declination))
+    / (Math.cos(latitude) * Math.cos(declination));
+  const halfDay = Math.acos(Math.max(-1, Math.min(1, cosine))) / radians / 15;
+  const solarNoon = 12 - longitude / 15 - equationOfTime / 60;
+  const hour = date.getUTCHours() + date.getUTCMinutes() / 60;
+  return Math.abs(hour - solarNoon) > halfDay ? 'moon' : symbol;
+}
+
+function visitLongitude(visit) {
+  return plan?.route[visit?.firstPoint]?.coordinate.longitude;
+}
+
+function plateCode(province) {
+  return /^TR-(\d{2})$/.exec(province.code)?.[1] ?? '';
+}
+
+function clock(value) {
+  return timeFormatter.format(new Date(value));
 }
 
 function status(message, error = false, retry = false) {
@@ -118,6 +176,7 @@ function status(message, error = false, retry = false) {
     const element = byId('entry-status');
     element.textContent = message;
     element.dataset.error = String(error);
+    if (error && message) element.scrollIntoView({block: 'nearest'});
     return;
   }
   const element = byId('status');
@@ -189,7 +248,9 @@ function setPlan(response) {
   byId('route-origin').textContent = trip.origin;
   byId('route-destination').textContent = trip.destination;
   byId('route-departure').textContent = time(plan.departureAt);
-  byId('arrival').textContent = time(plan.arrivalAt);
+  byId('arrival').textContent = clock(plan.arrivalAt);
+  byId('arrival-day').textContent = time(plan.arrivalAt).split(' · ')[1] ?? '';
+  byId('duration-note').textContent = visits.some(visit => visit.stopMinutes) ? 'süre, mola dahil' : 'süre';
   byId('count').textContent = provinces.length + ' il';
   byId('duration').textContent = drivingLabel((Date.parse(plan.arrivalAt) - Date.parse(plan.departureAt)) / 1000);
   const totalMeters = visits.reduce((sum, visit) => sum + (visit.distanceMeters ?? 0), 0);
@@ -200,6 +261,7 @@ function setPlan(response) {
     ['rain', 'snow'].includes(condition(visits[group.highlightIndex].highlight.forecast).kind)
   );
   selected = (previous ?? firstPrecipitation ?? provinces[0])?.highlightIndex ?? 0;
+  renderRibbons();
   renderCities();
   selectVisit(selected);
   renderWeatherSummary();
@@ -222,11 +284,15 @@ function clearPlan() {
   renderCities();
   byId('count').textContent = '— il';
   byId('arrival').textContent = '—';
+  byId('arrival-day').textContent = '';
+  renderRibbons();
   byId('route-departure').textContent = '—';
   byId('duration').textContent = '—';
   byId('distance').textContent = '—';
   byId('weather').dataset.weather = 'unavailable';
   byId('scene-city').textContent = 'Rota havası';
+  byId('scene-plate').hidden = true;
+  byId('scene-samples-section').hidden = true;
   byId('scene-time').textContent = '—';
   byId('scene-temp').textContent = '—';
   byId('scene-icon').replaceChildren();
@@ -325,7 +391,7 @@ function drivingLabel(seconds) {
 
 function crossingLabel(visit) {
   return visit.distanceMeters > 0
-    ? distanceLabel(visit.distanceMeters) + ' · yaklaşık ' + drivingLabel(visit.drivingSeconds)
+    ? distanceLabel(visit.distanceMeters) + ' · ' + drivingLabel(visit.drivingSeconds)
     : '';
 }
 
@@ -350,7 +416,8 @@ function eventDetail(signal, forecast) {
   switch (signal.key) {
     case 'COLD': return temperature(forecast);
     case 'WIND': return numberFormatter.format(forecast.windGustKmh) + ' km/sa';
-    case 'FOG': return Number.isFinite(forecast.visibilityMeters) ? visibilityLabel(forecast.visibilityMeters) + ' görüş' : '';
+    // The forecast can call it fog while visibility is still kilometres; only quote a figure that backs the warning.
+    case 'FOG': return forecast.visibilityMeters < 1000 ? visibilityLabel(forecast.visibilityMeters) + ' görüş' : '';
     case 'RAIN':
     case 'FREEZING_RAIN': return forecast.precipitationMm > 0 ? numberFormatter.format(forecast.precipitationMm) + ' mm' : '';
     case 'SNOW': return forecast.snowfallCm > 0 ? numberFormatter.format(forecast.snowfallCm) + ' cm' : '';
@@ -410,9 +477,9 @@ function renderCities() {
     button.className = 'rh-city-button';
     button.dataset.province = group.province.code;
     const details = span('rh-city-weather', '');
-    details.dataset.weather = weather.kind;
+    details.style.setProperty('--weather-accent', tint(forecast));
     const heading = span('rh-city-weather-main', '');
-    if (weather.icon) heading.append(icon(weather.icon));
+    if (weather.icon) heading.append(icon(weatherIcon(forecast, at, visitLongitude(visits[group.highlightIndex]))));
     heading.append(span('', Number.isFinite(forecast?.temperatureC) ? temperature(forecast) : '—'));
     details.append(heading, span('rh-city-condition', weatherText(forecast, weather.label)));
     const forecastTime = time(at);
@@ -423,11 +490,16 @@ function renderCities() {
     if (extra) details.append(signalPill(extra));
     const entryLabel = first.firstPoint === 0 ? 'Çıkış'
       : group.indices.length > 1 ? 'İlk il girişi' : 'İl girişi';
-    const order = span('rh-city-order', String(index + 1));
-    order.setAttribute('aria-hidden', 'true');
+    const entryClock = span('rh-city-clock', clock(first.from));
+    entryClock.title = entryLabel + ' · ' + firstTime;
+    const rail = span('rh-city-rail', '');
+    rail.setAttribute('aria-hidden', 'true');
+    const stretch = band(forecast);
+    if (stretch.key !== 'none') rail.style.setProperty('--rail', stretch.color);
+    const badge = span('rh-plate', plateCode(group.province));
+    badge.setAttribute('aria-hidden', 'true');
     const main = span('rh-city-main', '');
     const place = span('rh-city-meta', '');
-    place.append(span('rh-city-time', entryLabel + ' · ' + firstTime));
     const totalMeters = group.indices.reduce((sum, index) => sum + (visits[index].distanceMeters ?? 0), 0);
     const totalSeconds = group.indices.reduce((sum, index) => sum + (visits[index].drivingSeconds ?? 0), 0);
     const crossing = crossingLabel({distanceMeters: totalMeters, drivingSeconds: totalSeconds});
@@ -435,11 +507,25 @@ function renderCities() {
       && !endpointProvinces.has(group.province.code) && !group.stopMinutes
       && group.indices.every(index => Number.isFinite(visits[index].distanceMeters));
     if (crossing) place.append(span('rh-city-time', crossing));
-    if (group.indices.length > 1) place.append(span('rh-city-time', group.indices.length + ' geçiş'));
-    if (group.stopMinutes) place.append(span('rh-stop-tag', group.stopMinutes + ' dk mola'));
-    if (shortCrossing) place.append(span('rh-crossing-tag', 'Kısa sınır geçişi'));
-    main.append(span('rh-city-name', group.province.name), place);
-    button.append(order, main, details);
+    if (group.indices.length > 1) {
+      const entries = span('rh-city-time', group.indices.length + ' kez giriliyor');
+      entries.title = 'Yol bu ilin sınırına ' + group.indices.length + ' kez giriyor; mesafe ve süre toplamdır.';
+      place.append(entries);
+    }
+    if (shortCrossing) {
+      const brief = span('rh-crossing-tag', 'kısa geçiş');
+      brief.title = 'Yol bu ilin içinde 5 km’den az kalıyor.';
+      place.append(brief);
+    }
+    const name = span('rh-city-meta', '');
+    name.append(span('rh-city-name', group.province.name));
+    if (group.stopMinutes) {
+      const stopTag = span('rh-stop-tag', '');
+      stopTag.append(icon('cup'), span('', group.stopMinutes + ' dk mola'));
+      name.append(stopTag);
+    }
+    main.append(name, place);
+    button.append(entryClock, rail, badge, main, details);
     button.addEventListener('click', () => openVisit(group.highlightIndex));
     button.setAttribute('aria-pressed', String(group.province.code === visits[selected]?.province.code));
     button.disabled = Boolean(pending);
@@ -455,11 +541,18 @@ function renderCities() {
     menu.append(more, hide);
     controls.append(button, menu);
     item.append(controls);
-    return {item, button, shortCrossing};
+    return {item, button, shortCrossing, reentered: group.indices.length > 1};
   }).filter(Boolean);
   cityButtons = rows.map(row => row.button);
   byId('cities').replaceChildren(...rows.map(row => row.item));
-  byId('short-crossing-note').hidden = !rows.some(row => row.shortCrossing);
+  // Spelled out under the list: the row hints are hover tooltips, which a phone never shows.
+  const notes = [];
+  if (rows.some(row => row.reentered)) {
+    notes.push('“Kez giriliyor”: yol il sınırından çıkıp yeniden giriyor; mesafe ve süre toplamdır.');
+  }
+  if (rows.some(row => row.shortCrossing)) notes.push('“Kısa geçiş”: yol bu ilin içinde 5 km’den az kalıyor.');
+  byId('short-crossing-note').textContent = notes.join(' ');
+  byId('short-crossing-note').hidden = !notes.length;
   renderHiddenCities();
   placeWeatherDetail();
 }
@@ -512,6 +605,7 @@ function placeWeatherDetail() {
   weatherDetail.hidden = !open;
   panel.dataset.page = open ? 'detail' : 'list';
   if (changed) panel.scrollTo({top: 0});
+  markRibbonSelection();
 }
 
 function renderVisitDetails(group) {
@@ -525,7 +619,7 @@ function renderVisitDetails(group) {
   if (disclosure.dataset.province !== group.province.code) disclosure.open = false;
   disclosure.dataset.province = group.province.code;
   byId('visit-summary').textContent = group.indices.length === 1 ? 'Geçiş ayrıntıları'
-    : group.province.name + ' · ' + group.indices.length + ' geçiş';
+    : group.province.name + ' · ' + group.indices.length + ' kez giriliyor';
   const rows = group.indices.map(index => {
     const visit = visits[index];
     const from = time(visit.from);
@@ -593,21 +687,273 @@ function selectVisit(index, reading = visits[index].highlight) {
   const {at, forecast} = reading;
   const weather = condition(forecast);
   byId('weather').dataset.weather = weather.kind;
+  byId('weather').style.setProperty('--weather-accent', tint(forecast));
+  byId('scene-plate').textContent = plateCode(visit.province);
+  byId('scene-plate').hidden = !plateCode(visit.province);
   byId('scene-city').textContent = visit.province.name;
   byId('scene-time').textContent = time(at);
   byId('scene-temp').textContent = temperature(forecast);
-  byId('scene-icon').replaceChildren(...(weather.icon ? [icon(weather.icon)] : []));
+  byId('scene-icon').replaceChildren(...(weather.icon ? [icon(weatherIcon(forecast, at, visitLongitude(visit)))] : []));
   byId('scene-label').textContent = weatherText(forecast, weather.label);
   const passageLabel = visit.firstPoint === 0 ? 'Seçilen çıkış' : 'Tahmini il girişi';
   byId('scene-note').textContent = weather.kind === 'unavailable' ? 'Bu nokta için tahmin yok.'
-    : at === visit.from ? 'Yol üzerindeki tahmin' : passageLabel + ' ' + time(visit.from);
+    : [passageLabel + ' ' + time(visit.from), crossingLabel(visit)].filter(Boolean).join(' · ');
   byId('scene-signals').replaceChildren(...weatherSignals(forecast).filter(signal => signal.key !== forecast.condition).map(signalPill));
   renderWeatherMetrics(forecast);
+  renderSamples(index, at);
   cityButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.province === visit.province.code)));
   renderVisitDetails(provinceGroups.get(visit.province.code));
   placeWeatherDetail();
+  markRibbonSelection();
   drawSelectedSegments();
   drawMarkers();
+}
+
+function renderSamples(index, at) {
+  const section = byId('scene-samples-section');
+  const visit = visits[index];
+  let items = plan.route.flatMap((point, position) => routeVisits[position] === index ? [point] : []);
+  section.hidden = items.length < 2 || visit.province.code === 'OUTSIDE';
+  if (section.hidden) return;
+  const chosen = items.findIndex(point => point.weather.some(reading => reading.at === at));
+  if (items.length > 6) {
+    const picks = new Set(Array.from({length: 6}, (_, step) => Math.round(step * (items.length - 1) / 5)));
+    if (chosen >= 0 && !picks.has(chosen)) {
+      const nearest = [...picks].slice(1, -1).reduce((best, pick) =>
+        Math.abs(pick - chosen) < Math.abs(best - chosen) ? pick : best);
+      picks.delete(nearest);
+      picks.add(chosen);
+    }
+    items = [...picks].sort((a, b) => a - b).map(pick => items[pick]);
+  }
+  byId('scene-samples-title').textContent = visit.province.name + ' boyunca';
+  byId('scene-samples').replaceChildren(...items.map(point => {
+    const reading = point.weather.find(item => item.at === at) ?? point.weather[0];
+    const weather = condition(reading.forecast);
+    const column = document.createElement('button');
+    column.type = 'button';
+    column.className = 'rh-sample';
+    column.setAttribute('aria-pressed', String(reading.at === at));
+    column.append(span('rh-sample-time', clock(reading.at)));
+    if (weather.icon) {
+      const symbol = icon(weatherIcon(reading.forecast, reading.at, point.coordinate.longitude));
+      symbol.style.color = tint(reading.forecast);
+      column.append(symbol);
+    }
+    const visibility = reading.forecast.visibilityMeters;
+    column.append(span('rh-sample-temp', temperature(reading.forecast)),
+      span('rh-sample-note', Number.isFinite(visibility) ? visibilityLabel(visibility) : weather.label));
+    column.setAttribute('aria-label', clock(reading.at) + ', ' + weatherText(reading.forecast, weather.label)
+      + ', ' + temperature(reading.forecast));
+    column.addEventListener('click', () => selectVisit(index, reading));
+    return column;
+  }));
+}
+
+function fraction(at) {
+  const value = typeof at === 'number' ? at : Date.parse(at);
+  return Math.max(0, Math.min(1, (value - ribbon.start) / ribbon.total));
+}
+
+function ribbonModel() {
+  const start = Date.parse(plan.departureAt);
+  const total = Date.parse(plan.arrivalAt) - start;
+  if (!(total > 0)) return null;
+  ribbon = {start, total};
+  const samples = plan.route.flatMap(point => {
+    const value = point.weather[0]?.forecast.temperatureC;
+    if (!Number.isFinite(value)) return [];
+    const at = fraction(point.arrivalAt);
+    const until = fraction(point.departureAt);
+    return until > at ? [[at, value], [until, value]] : [[at, value]];
+  });
+  const runs = [];
+  const push = (kind, from, to) => {
+    if (!(to > from)) return;
+    const last = runs.at(-1);
+    if (last?.kind.key === kind.key) last.to = to;
+    else runs.push({kind, from, to});
+  };
+  plan.route.forEach((point, index) => {
+    const at = fraction(point.arrivalAt);
+    const until = fraction(point.departureAt);
+    push(stopKind, at, until);
+    const next = plan.route[index + 1];
+    if (next) push(band(point.weather.at(until > at ? -1 : 0)?.forecast), until, fraction(next.arrivalAt));
+  });
+  const segments = [];
+  visits.forEach((visit, index) => {
+    const from = fraction(visit.from);
+    const to = index + 1 < visits.length ? fraction(visits[index + 1].from) : 1;
+    const last = segments.at(-1);
+    if (last && (visit.province.code === 'OUTSIDE' || to - from < .004 || last.code === visit.province.code)) {
+      last.to = to;
+      return;
+    }
+    segments.push({index, code: visit.province.code, name: visit.province.name, plate: plateCode(visit.province), from, to});
+  });
+  const hour = 3_600_000;
+  const step = total <= 10 * hour ? hour : total <= 20 * hour ? 2 * hour : 4 * hour;
+  const hours = [];
+  for (let at = Math.ceil(start / step) * step; at < start + total; at += step) {
+    const position = fraction(at);
+    if (position > .06 && position < .94) hours.push({at, position});
+  }
+  return Object.assign(ribbon, {samples, runs, segments, hours});
+}
+
+function buildRibbon() {
+  const root = span('rh-ribbon', '');
+  const track = span('rh-ribbon-track', '');
+  const {samples, runs, segments, hours} = ribbon;
+  if (samples.length > 1) {
+    const values = samples.map(([, value]) => value);
+    const low = Math.min(...values);
+    const high = Math.max(...values);
+    const padding = Math.max(1, (high - low) * .08);
+    const y = value => 100 - (value - low + padding) / (high - low + 2 * padding) * 100;
+    const curve = samples.map(([at, value], index) =>
+      (index ? 'L' : 'M') + (at * 1000).toFixed(1) + ' ' + y(value).toFixed(1)).join('');
+    const chart = svg('svg', {viewBox: '0 0 1000 100', preserveAspectRatio: 'none', role: 'img',
+      'aria-label': 'Yol boyunca sıcaklık, en düşük ' + numberFormatter.format(low) + ', en yüksek '
+        + numberFormatter.format(high) + ' derece'});
+    chart.append(svg('path', {class: 'rh-ribbon-area', d: curve + 'L1000 100L0 100Z'}),
+      svg('path', {class: 'rh-ribbon-line', d: curve}));
+    const plot = span('rh-ribbon-plot', '');
+    plot.append(chart);
+    for (const [kind, value] of [['min', low], ['max', high]]) {
+      const dot = span('rh-ribbon-dot', '');
+      dot.dataset.kind = kind;
+      dot.style.left = samples.find(sample => sample[1] === value)[0] * 100 + '%';
+      dot.style.top = y(value) + '%';
+      plot.append(dot);
+    }
+    track.append(plot);
+    ribbon.range = numberFormatter.format(low) + '° – ' + numberFormatter.format(high) + '°';
+    const head = span('rh-ribbon-head', '');
+    head.append(span('', 'Yol boyunca hava'), span('', ribbon.range));
+    root.append(head);
+  }
+  const strip = span('rh-ribbon-band', '');
+  strip.setAttribute('role', 'img');
+  strip.setAttribute('aria-label', 'Hava şeridi: ' + runs.map(run => run.kind.label).join(', '));
+  strip.append(...runs.map(run => {
+    const piece = span('', '');
+    piece.style.flex = ((run.to - run.from) * 1000).toFixed(2) + ' 1 0';
+    piece.style.background = run.kind.color;
+    piece.dataset.kind = run.kind.key;
+    piece.title = run.kind.label + ' · ' + clock(ribbon.start + run.from * ribbon.total) + '–'
+      + clock(ribbon.start + run.to * ribbon.total);
+    return piece;
+  }));
+  const selection = span('rh-ribbon-select', '');
+  selection.hidden = true;
+  const playhead = span('rh-ribbon-playhead', '');
+  playhead.hidden = true;
+  track.append(strip, selection, playhead);
+  const names = span('rh-ribbon-provinces', '');
+  names.append(...segments.map(segment => {
+    const share = segment.to - segment.from;
+    // A sliver narrower than a fingertip is a hit target nobody can aim at; the list and map chips reach it.
+    if (share < .03) {
+      const sliver = span('rh-ribbon-sliver', '');
+      sliver.style.flex = (share * 1000).toFixed(2) + ' 1 0';
+      sliver.title = segment.name;
+      sliver.setAttribute('aria-hidden', 'true');
+      return sliver;
+    }
+    const piece = document.createElement('button');
+    piece.type = 'button';
+    piece.style.flex = (share * 1000).toFixed(2) + ' 1 0';
+    piece.dataset.visit = segment.index;
+    piece.setAttribute('aria-label', segment.name + ', ' + clock(ribbon.start + segment.from * ribbon.total));
+    piece.title = segment.name;
+    if (share >= .035) piece.append(segment.plate || segment.name);
+    if (segment.plate && share * 880 >= 34 + segment.name.length * 6.5) {
+      piece.append(span('rh-ribbon-name', ' ' + segment.name));
+    }
+    // Keyboard activation lands here; pointer taps are resolved by position below.
+    piece.addEventListener('click', event => {
+      if (event.detail === 0 && provinceGroups.has(segment.code)) openVisit(segment.index);
+    });
+    return piece;
+  }));
+  // A tap anywhere on the curve, band or names picks the province under the finger. Narrow provinces
+  // count as at least 44 px wide, and the narrowest candidate wins, so a short stretch stays reachable.
+  const pickAt = event => {
+    if (event.detail === 0) return;
+    const {left, width} = track.getBoundingClientRect();
+    if (!width) return;
+    let best = null;
+    for (const segment of segments) {
+      if (segment.to - segment.from < .03 || !provinceGroups.has(segment.code)) continue;
+      const from = left + segment.from * width;
+      const to = left + segment.to * width;
+      const pad = Math.max(0, (44 - (to - from)) / 2);
+      if (event.clientX >= from - pad && event.clientX <= to + pad && (!best || to - from < best.size)) {
+        best = {segment, size: to - from};
+      }
+    }
+    if (best) openVisit(best.segment.index);
+  };
+  track.addEventListener('click', pickAt);
+  names.addEventListener('click', pickAt);
+  const axis = span('rh-ribbon-axis', '');
+  axis.setAttribute('aria-hidden', 'true');
+  axis.append(span('', clock(ribbon.start)), ...hours.map(({at, position}) => {
+    const mark = span('', clock(at));
+    mark.dataset.hour = 'true';
+    mark.style.left = position * 100 + '%';
+    return mark;
+  }), span('', clock(ribbon.start + ribbon.total)));
+  root.append(track, names, axis);
+  return root;
+}
+
+function renderRibbons() {
+  ribbon = plan ? ribbonModel() : null;
+  byId('dock').hidden = !plan;
+  byId('ribbon-panel').hidden = !ribbon;
+  for (const slot of ribbonSlots) slot.replaceChildren(...(ribbon ? [buildRibbon()] : []));
+  const kinds = new Map((ribbon?.runs ?? []).map(run => [run.kind.key, run.kind]));
+  byId('map-legend').hidden = !kinds.size;
+  byId('map-weather-key').replaceChildren(...[...kinds.values()].map(kind => {
+    const item = document.createElement('li');
+    const swatch = span('rh-legend-swatch', '');
+    swatch.style.background = kind.color;
+    swatch.dataset.kind = kind.key;
+    item.append(swatch, kind.label);
+    return item;
+  }));
+  byId('play-time').textContent = ribbon?.range ? 'Sıcaklık ' + ribbon.range : '';
+}
+
+function markRibbonSelection() {
+  if (!ribbon) return;
+  const open = !weatherDetail.hidden;
+  const position = ribbon.segments.findLastIndex(segment => segment.index <= selected);
+  const segment = ribbon.segments[position];
+  for (const slot of ribbonSlots) {
+    const selection = slot.querySelector('.rh-ribbon-select');
+    if (!selection) continue;
+    selection.hidden = !open || !segment;
+    if (segment) {
+      selection.style.left = segment.from * 100 + '%';
+      selection.style.width = (segment.to - segment.from) * 100 + '%';
+    }
+    slot.querySelectorAll('.rh-ribbon-provinces > *').forEach((piece, index) => {
+      if (piece.tagName === 'BUTTON') piece.setAttribute('aria-pressed', String(open && index === position));
+    });
+  }
+}
+
+function markRibbonPlayhead(position) {
+  for (const slot of ribbonSlots) {
+    const playhead = slot.querySelector('.rh-ribbon-playhead');
+    if (!playhead) continue;
+    playhead.hidden = position == null;
+    if (position != null) playhead.style.left = position * 100 + '%';
+  }
 }
 
 function svg(tag, attributes, label) {
@@ -619,7 +965,7 @@ function svg(tag, attributes, label) {
 
 function icon(name) {
   const element = svg('svg', {class: 'rh-icon', 'aria-hidden': 'true', focusable: 'false'});
-  element.append(svg('use', {href: './icons.svg#' + name}));
+  element.append(svg('use', {href: './icons.svg?v=gece16#' + name}));
   return element;
 }
 
@@ -747,10 +1093,15 @@ function drawMap() {
   if (!width || !height) return;
   const coordinates = plan?.route.map(({coordinate}) => [coordinate.longitude, coordinate.latitude]) ?? [];
   const road = plan?.geometry?.map(({longitude, latitude}) => [longitude, latitude]) ?? coordinates;
-  const fit = fitView(road, width, height);
-  const [centerX, centerY] = mapCenter ?? fit.center;
+  const dock = byId('dock');
+  const inset = plan && wideLayout.matches ? dock.offsetHeight + 24 : 0;
+  // On a phone the control column covers the right edge; keep the route clear of it.
+  const side = plan && !wideLayout.matches ? 56 : 0;
+  const fit = fitView(road, Math.max(120, width - side), Math.max(120, height - inset));
+  const [centerX, centerY] = mapCenter
+    ?? [fit.center[0] + side / 2 / fit.scale, fit.center[1] + inset / 2 / fit.scale];
   const scale = fit.scale * mapZoom;
-  mapView = {width, height, centerX, centerY, scale, fitScale: fit.scale};
+  mapView = {width, height, centerX, centerY, scale, fitScale: fit.scale, inset, side};
   const transform = 'translate(' + (width / 2 - centerX * scale) + ' ' + (height / 2 - centerY * scale)
     + ') scale(' + scale / mapVectorScale + ')';
   byId('borders').setAttribute('transform', transform);
@@ -797,11 +1148,16 @@ function drawProvinceLabels() {
   const {left, top, width, height} = geo.getBoundingClientRect();
   const viewport = {left: 0, top: 0, right: width, bottom: height};
   const occupied = [];
-  for (const control of geo.parentElement.querySelectorAll('.rh-map-controls, .rh-map-play, .rh-map-legend, .rh-map-credit')) {
+  for (const control of geo.parentElement.querySelectorAll('.rh-map-controls, .rh-dock, .rh-map-credit')) {
     const rect = control.getBoundingClientRect();
     if (rect.width && rect.height) {
       occupied.push({left: rect.left - left, right: rect.right - left, top: rect.top - top, bottom: rect.bottom - top});
     }
+  }
+  for (const chip of geo.querySelectorAll('#rh-weather-chips rect')) {
+    const x = Number(chip.getAttribute('x'));
+    const y = Number(chip.getAttribute('y'));
+    occupied.push({left: x - 3, right: x + Number(chip.getAttribute('width')) + 3, top: y - 3, bottom: y + Number(chip.getAttribute('height')) + 3});
   }
   for (const dot of geo.querySelectorAll('#rh-route-labels circle, #rh-weather-markers circle')) {
     const x = Number(dot.getAttribute('cx'));
@@ -865,12 +1221,10 @@ function splitRoad(first, last) {
 
 function drawWeatherLayer() {
   const paths = new Map();
-  const legend = new Map();
   function add(signal, segment) {
     if (!signal) return;
     if (!paths.has(signal.key)) paths.set(signal.key, {signal, lines: []});
     paths.get(signal.key).lines.push(line(segment));
-    legend.set(signal.key, signal);
   }
   for (let i = 1; i < routeWeather.length; i++) {
     const before = routeWeather[i - 1];
@@ -888,7 +1242,7 @@ function drawWeatherLayer() {
     }
   }
   byId('route-weather').replaceChildren(...[...paths.values()].map(({signal, lines}) => svg('path', {
-    class: 'rh-weather-line', 'data-signal': signal.key, stroke: signal.color, d: lines.join(' '),
+    class: 'rh-weather-line', 'data-signal': signal.key, stroke: signal.color, color: signal.color, d: lines.join(' '),
   })));
   const markers = [];
   const positions = [];
@@ -896,7 +1250,7 @@ function drawWeatherLayer() {
   for (const {signal, pointIndex} of weatherEvents) {
     const [x, y] = points[pointIndex];
     const top = y - 18;
-    if (x < 17 || x > width - 17 || top < 53 || top > height - 70) continue;
+    if (x < 17 || x > width - 17 || top < 53 || top > height - 70 - (mapView.inset ?? 0)) continue;
     if (positions.some(([otherX, otherY]) => Math.hypot(x - otherX, top - otherY) < 34)) continue;
     positions.push([x, top]);
     const marker = svg('g', {class: 'rh-weather-marker', 'aria-hidden': 'true', color: signal.color});
@@ -904,26 +1258,11 @@ function drawWeatherLayer() {
       svg('circle', {cx: x, cy: top, r: 11}));
     const symbol = svg('svg', {x: x - 7.5, y: top - 7.5, width: 15, height: 15,
       viewBox: '0 0 24 24', class: 'rh-icon'});
-    symbol.append(svg('use', {href: './icons.svg#' + signal.icon, width: 24, height: 24}));
+    symbol.append(svg('use', {href: './icons.svg?v=gece16#' + signal.icon, width: 24, height: 24}));
     marker.append(symbol);
     markers.push(marker);
-    legend.set(signal.key, signal);
   }
   byId('weather-markers').replaceChildren(...markers);
-  byId('map-legend').hidden = !plan;
-  const items = [...legend.values()].sort((a, b) => b.priority - a.priority).map(signal => {
-    const item = document.createElement('li');
-    item.append(signalPill(signal));
-    return item;
-  });
-  if (!items.length && plan) {
-    const item = document.createElement('li');
-    item.textContent = weatherEvents.length ? 'Hava olayları için rota özetine bak.'
-      : visits.some(visit => condition(visit.highlight.forecast).priority < 0)
-        ? 'Bazı kesimlerin tahmini yok.' : 'Öne çıkan hava olayı yok.';
-    items.push(item);
-  }
-  byId('map-weather-key').replaceChildren(...items);
 }
 
 function queueMapDraw() {
@@ -949,8 +1288,9 @@ function focusSelectedMap() {
       .map(point => [point.longitude, point.latitude]);
   });
   if (coordinates.length < 2) return;
-  const fit = fitView(coordinates, mapView.width, mapView.height, .0006);
-  mapCenter = fit.center;
+  const fit = fitView(coordinates, Math.max(120, mapView.width - mapView.side),
+    Math.max(120, mapView.height - mapView.inset), .0006);
+  mapCenter = [fit.center[0] + mapView.side / 2 / fit.scale, fit.center[1] + mapView.inset / 2 / fit.scale];
   mapZoom = Math.max(.5, Math.min(32, fit.scale / mapView.fitScale));
   queueMapDraw();
 }
@@ -980,9 +1320,15 @@ function drawMarkers() {
       cx: x, cy: y, r: current ? 6 : 4, class: 'rh-marker',
       'data-current': current, 'data-weather': condition(visit.highlight.forecast).kind,
     });
-    const label = svg('text', {
-      x, y: y + (index % 2 ? -13 : 20), class: 'rh-waypoint-label', 'text-anchor': 'middle',
-    }, visit.firstPoint === 0 ? trip.origin.split(',')[0] : visit.province.name + ' il sınırı');
+    const text = visit.firstPoint === 0 ? trip.origin.split(',')[0] : visit.province.name + ' il sınırı';
+    // Keep the name clear of the weather pins drawn on the road; try the other side when one covers it.
+    labelMeasure.font = '600 13px ' + getComputedStyle(geo).fontFamily;
+    const half = labelMeasure.measureText(text).width / 2 + 3;
+    const pins = [...byId('weather-markers').querySelectorAll('circle')].map(pin =>
+      labelBox(Number(pin.getAttribute('cx')), Number(pin.getAttribute('cy')), 13, 13));
+    const offsets = index % 2 ? [-13, 20] : [20, -13];
+    const dy = offsets.find(offset => !pins.some(pin => overlaps(labelBox(x, y + offset - 4, half, 8), pin))) ?? offsets[0];
+    const label = svg('text', {x, y: y + dy, class: 'rh-waypoint-label', 'text-anchor': 'middle'}, text);
     return current ? [marker, label] : [marker];
   });
   if (shape.length > 1) {
@@ -991,7 +1337,86 @@ function drawMarkers() {
     markers.push(svg('text', {x, y: y + 19, class: 'rh-waypoint-label', 'text-anchor': 'middle'}, trip.destination.split(',')[0]));
   }
   byId('route-labels').replaceChildren(...markers);
+  drawWeatherChips();
   drawProvinceLabels();
+}
+
+// One chip per province beside the road: the forecast for the hour you pass through it.
+function drawWeatherChips() {
+  const layer = byId('weather-chips');
+  if (!plan || !mapView) {
+    layer.replaceChildren();
+    return;
+  }
+  const {width, height} = mapView;
+  const bottom = height - (mapView.inset ?? 0) - 8;
+  const occupied = [];
+  for (let index = 1; index < shape.length; index++) {
+    const [x, y] = shape[index];
+    const [previousX, previousY] = shape[index - 1];
+    occupied.push({left: Math.min(x, previousX) - 5, right: Math.max(x, previousX) + 5,
+      top: Math.min(y, previousY) - 5, bottom: Math.max(y, previousY) + 5});
+  }
+  for (const dot of geo.querySelectorAll('#rh-route-labels circle, #rh-weather-markers circle')) {
+    const radius = Number(dot.getAttribute('r')) + 4;
+    occupied.push(labelBox(Number(dot.getAttribute('cx')), Number(dot.getAttribute('cy')), radius, radius));
+  }
+  labelMeasure.font = '700 12px ' + getComputedStyle(geo).fontFamily;
+  for (const marker of byId('route-labels').querySelectorAll('text')) {
+    occupied.push(labelBox(Number(marker.getAttribute('x')), Number(marker.getAttribute('y')) - 4,
+      labelMeasure.measureText(marker.textContent).width / 2 + 4, 9));
+  }
+  labelMeasure.font = '600 12px ' + getComputedStyle(geo).fontFamily;
+  const chips = [];
+  for (const group of provinceGroups.values()) {
+    const visitIndex = group.indices.reduce((best, index) =>
+      (visits[index].drivingSeconds ?? 0) > (visits[best].drivingSeconds ?? 0) ? index : best);
+    const {forecast, at} = visits[group.highlightIndex].highlight;
+    const weather = condition(forecast);
+    if (weather.priority < 0) continue;
+    const first = visits[visitIndex].firstPoint;
+    const next = visits[visitIndex + 1]?.firstPoint ?? plan.route.length;
+    const from = shapeIndex(first);
+    const to = shapeIndex(Math.max(first, next - 1));
+    const middle = (shapeDistances[from] + shapeDistances[to]) / 2;
+    let anchor = from;
+    while (anchor < to && shapeDistances[anchor] < middle) anchor++;
+    const [x, y] = shape[anchor] ?? [];
+    if (!(x > 0 && x < width && y > 0 && y < bottom)) continue;
+    const stretch = band(forecast);
+    const alert = !['CLEAR', 'CLOUDY', 'none'].includes(stretch.key);
+    const label = (alert ? stretch.label + ' ' : '') + temperature(forecast);
+    const chipWidth = Math.ceil(labelMeasure.measureText(label).width) + 34;
+    const chipHeight = 24;
+    const place = [[14, -chipHeight / 2], [-14 - chipWidth, -chipHeight / 2], [-chipWidth / 2, -chipHeight - 12],
+      [-chipWidth / 2, 12], [14, -chipHeight - 6], [-14 - chipWidth, -chipHeight - 6], [14, 6], [-14 - chipWidth, 6]]
+      .map(([dx, dy]) => ({left: x + dx, top: y + dy, right: x + dx + chipWidth, bottom: y + dy + chipHeight}))
+      .find(box => box.left > 6 && box.right < width - 6 && box.top > 6 && box.bottom < bottom
+        && !occupied.some(other => overlaps(box, other)));
+    if (!place) continue;
+    occupied.push({left: place.left - 3, right: place.right + 3, top: place.top - 3, bottom: place.bottom + 3});
+    const chip = svg('g', {class: 'rh-weather-chip', 'data-alert': alert,
+      'data-current': group.province.code === visits[selected]?.province.code});
+    if (stretch.key !== 'none' && stretch.key !== 'CLOUDY') chip.style.setProperty('--chip', stretch.color);
+    const title = svg('title', {}, group.province.name + ' · ' + weatherText(forecast, weather.label) + ' · ' + label);
+    const centerX = Math.max(place.left, Math.min(place.right, x));
+    const centerY = Math.max(place.top, Math.min(place.bottom, y));
+    chip.append(title,
+      svg('path', {class: 'rh-chip-stem', d: 'M' + x + ' ' + y + 'L' + centerX + ' ' + centerY}),
+      svg('circle', {class: 'rh-chip-dot', cx: x, cy: y, r: alert ? 5 : 3.5, fill: stretch.key === 'none' ? 'currentColor' : stretch.color}),
+      svg('rect', {x: place.left, y: place.top, width: chipWidth, height: chipHeight, rx: chipHeight / 2}));
+    if (weather.icon) {
+      const symbol = svg('svg', {x: place.left + 7, y: place.top + 4, width: 16, height: 16, viewBox: '0 0 24 24',
+        class: 'rh-icon', color: tint(forecast)});
+      const name = weatherIcon(forecast, at, visitLongitude(visits[group.highlightIndex]));
+      symbol.append(svg('use', {href: './icons.svg?v=gece16#' + name, width: 24, height: 24}));
+      chip.append(symbol);
+    }
+    chip.append(svg('text', {x: place.left + 27, y: place.top + chipHeight / 2}, label));
+    chip.addEventListener('click', () => openVisit(group.highlightIndex));
+    chips.push(chip);
+  }
+  layer.replaceChildren(...chips);
 }
 
 function shapeIndex(point) {
@@ -1026,7 +1451,9 @@ function resetPlayback() {
   stopPlayback();
   travelerPosition = null;
   traveler.setAttribute('visibility', 'hidden');
-  byId('play-time').textContent = '';
+  byId('play-time').textContent = ribbon?.range ? 'Sıcaklık ' + ribbon.range : '';
+  delete byId('play-time').dataset.playing;
+  markRibbonPlayhead(null);
 }
 
 function playRoute() {
@@ -1060,9 +1487,11 @@ function playRoute() {
     drawTraveler();
     const visitIndex = routeVisits[at >= after.at ? after.index : before.index];
     if (visitIndex !== selected) selectVisit(visitIndex);
-    byId('play-time').textContent = time(at);
+    byId('play-time').textContent = time(at) + ' · ' + visits[visitIndex].province.name;
+    byId('play-time').dataset.playing = 'true';
+    markRibbonPlayhead(progress);
     if (progress < 1) frame = requestAnimationFrame(tick);
-    else stopPlayback();
+    else resetPlayback();
   }
   frame = requestAnimationFrame(tick);
 }
@@ -1120,7 +1549,7 @@ function loadTrip(snapshot, message = '') {
 
 const waypoints = setupWaypointEditor(byId('waypoints'), byId('via'), byId('entry-add'));
 const extras = setupTripExtras({
-  byId, time, turkeyDate, condition,
+  byId, time, turkeyDate, condition, band,
   snapshot: () => plan && !pending ? {...trip, stops, input: tripInput(), visits} : null,
   loadTrip,
   useTime: (date, time) => {
@@ -1222,7 +1651,9 @@ byId('detail-close').addEventListener('click', () => {
 byId('show-segment').addEventListener('click', () => {
   focusSelectedMap();
   byId('map').focus({preventScroll: true});
-  byId('map').scrollIntoView({block: 'nearest'});
+  // On a phone the map is pinned behind the sheet; bring the page back to it.
+  if (wideLayout.matches) byId('map').scrollIntoView({block: 'nearest'});
+  else window.scrollTo({top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth'});
 });
 byId('zoom-in').addEventListener('click', () => zoomMap(2));
 byId('zoom-out').addEventListener('click', () => zoomMap(.5));
@@ -1249,7 +1680,7 @@ byId('map').addEventListener('keydown', event => {
   queueMapDraw();
 });
 geo.addEventListener('pointerdown', event => {
-  if (!mapView || event.button !== 0) return;
+  if (!mapView || event.button !== 0 || event.target.closest?.('.rh-weather-chip')) return;
   geo.setPointerCapture(event.pointerId);
   mapDrag = {id: event.pointerId, x: event.clientX, y: event.clientY, view: mapView};
   geo.classList.add('rh-dragging');
@@ -1276,3 +1707,4 @@ byId('play').addEventListener('click', playRoute);
 prepareMapVectors();
 document.fonts.ready.then(drawProvinceLabels);
 new ResizeObserver(drawMap).observe(geo);
+new ResizeObserver(queueMapDraw).observe(byId('dock'));
