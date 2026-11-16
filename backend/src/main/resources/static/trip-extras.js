@@ -57,7 +57,7 @@ function icon(name) {
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
   const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  use.setAttribute('href', './icons.svg?v=gece16#' + name);
+  use.setAttribute('href', './icons.svg?v=gece20#' + name);
   svg.append(use);
   return svg;
 }
@@ -97,11 +97,8 @@ async function api(path, body, controller = new AbortController()) {
   }
 }
 
-function routeName(trip) {
-  return trip.origin + ' → ' + trip.destination;
-}
-
-export function setupTripExtras({byId, time, turkeyDate, condition, band, snapshot, loadTrip, useTime}) {
+export function setupTripExtras({byId, time, turkeyDate, condition, band, placeLabel, snapshot, loadTrip, useTime}) {
+  const routeName = trip => placeLabel(trip.origin) + ' → ' + placeLabel(trip.destination);
   const comparison = byId('comparison');
   let comparisonRequest;
   let reminderCheckInProgress = false;
@@ -125,21 +122,72 @@ export function setupTripExtras({byId, time, turkeyDate, condition, band, snapsh
     message('');
   }
 
-  function compareCards(options) {
-    const [base] = options;
+  // How much each kind of weather costs a driver, per minute spent in it. Darkness adds a little on top.
+  const risk = {THUNDERSTORM: 6, FREEZING_RAIN: 6, ICE: 6, SNOW: 5, FOG: 4, RAIN: 2, WIND: 2, COLD: 1};
+
+  function stretches(option) {
+    const arrival = Date.parse(option.arrivalAt);
+    return option.provinces.map((visit, position) => {
+      const from = Date.parse(visit.from);
+      const until = position + 1 < option.provinces.length ? Date.parse(option.provinces[position + 1].from) : arrival;
+      return {visit, from, minutes: Math.max(0, until - from) / 60_000};
+    });
+  }
+
+  function score(option) {
+    let weighted = 0;
+    let minutes = 0;
+    let unknown = 0;
+    for (const {visit, minutes: span} of stretches(option)) {
+      minutes += span;
+      const forecast = visit.highlight.forecast;
+      if (condition(forecast).priority < 0) {
+        unknown += span;
+        continue;
+      }
+      weighted += (risk[band(forecast).key] ?? 0) * span;
+    }
+    return {value: weighted / Math.max(1, minutes), unknown: unknown / Math.max(1, minutes)};
+  }
+
+  function hazards(option) {
+    const seen = new Map();
+    for (const {visit} of stretches(option)) {
+      const stretch = band(visit.highlight.forecast);
+      if ((risk[stretch.key] ?? 0) > 1 && visit.province.code !== 'OUTSIDE') {
+        if (!seen.has(stretch.label)) seen.set(stretch.label, {color: stretch.color, places: []});
+        const places = seen.get(stretch.label).places;
+        if (!places.includes(visit.province.name)) places.push(visit.province.name);
+      }
+    }
+    return [...seen].map(([label, {color, places}]) => ({label, color, places}));
+  }
+
+  function hazardText(option) {
+    const parts = hazards(option).map(hazard => hazard.label.toLocaleLowerCase('tr'));
+    return parts.length ? parts.join(', ') : 'öne çıkan hava olayı yok';
+  }
+
+  function bestCards(options, best) {
     const earliest = Math.min(...options.map(option => Date.parse(option.departureAt)));
     const latest = Math.max(...options.map(option => Date.parse(option.arrivalAt)));
     return options.map((option, index) => {
       const card = element('article', '', 'rh-compare-card');
       card.dataset.current = String(index === 0);
-      const available = option.provinces.filter(visit => condition(visit.highlight.forecast).priority >= 0);
+      card.dataset.best = String(option === best);
       const head = element('div', '', 'rh-compare-head');
       const title = element('div', '');
       title.append(element('h3', time(option.departureAt)), element('p', 'varış ' + time(option.arrivalAt)));
-      head.append(title, index === 0 ? element('span', 'Seçilen', 'rh-tag') : button('Bu saati kullan', () => {
-        const at = new Date(option.departureAt);
-        useTime(turkeyDate(at), localClock.format(at));
-      }));
+      const tags = element('div', '', 'rh-compare-tags');
+      if (option === best) tags.append(element('span', 'En hafif hava', 'rh-tag rh-tag-best'));
+      if (index === 0) tags.append(element('span', 'Seçilen', 'rh-tag'));
+      else {
+        tags.append(button('Bu saati kullan', () => {
+          const at = new Date(option.departureAt);
+          useTime(turkeyDate(at), localClock.format(at));
+        }));
+      }
+      head.append(title, tags);
       // Every bar shares one clock axis, so the same hour lines up across the cards.
       const departure = Date.parse(option.departureAt);
       const arrival = Date.parse(option.arrivalAt);
@@ -150,44 +198,44 @@ export function setupTripExtras({byId, time, turkeyDate, condition, band, snapsh
       bar.setAttribute('role', 'img');
       bar.setAttribute('aria-label', 'İl il hava: ' + option.provinces.map(visit =>
         visit.province.name + ' ' + condition(visit.highlight.forecast).label).join(', '));
-      bar.append(...option.provinces.map((visit, position) => {
+      bar.append(...stretches(option).map(({visit, minutes}) => {
         const piece = element('span', '');
-        const until = position + 1 < option.provinces.length ? Date.parse(option.provinces[position + 1].from) : arrival;
-        piece.style.flex = Math.max(0, until - Date.parse(visit.from)) / 60000 + ' 1 0';
+        piece.style.flex = minutes + ' 1 0';
         const stretch = band(visit.highlight.forecast);
         if (stretch.key !== 'none') piece.style.background = stretch.color;
         piece.title = visit.province.name + ' · ' + condition(visit.highlight.forecast).label;
         return piece;
       }));
       track.append(bar);
-      const notes = new Map();
-      option.provinces.forEach((visit, position) => {
-        const weather = condition(visit.highlight.forecast);
-        const original = condition(base.provinces[position]?.highlight.forecast);
-        if (weather.priority < 0 || visit.province.code === 'OUTSIDE') return;
-        const color = band(visit.highlight.forecast).color;
-        if (index === 0 && weather.priority >= 2) {
-          notes.set(visit.province.name + ' · ' + weather.label + ' · ' + time(visit.highlight.at), color);
-        }
-        if (index > 0 && weather !== original && (weather.priority >= 2 || original.priority >= 2)) {
-          notes.set(visit.province.name + ' · ' + original.label + ' → ' + weather.label + ' · ' + time(visit.highlight.at), color);
-        }
-      });
       card.append(head, track);
-      if (notes.size) {
+      const found = hazards(option);
+      const {unknown} = score(option);
+      if (unknown >= .99) card.append(element('p', 'Bu saat için tahmin yok.'));
+      else if (found.length) {
         const list = element('ul', '');
-        list.append(...[...notes].map(([note, color]) => {
-          const item = element('li', note);
-          item.style.setProperty('--dot', color);
+        list.append(...found.map(hazard => {
+          const item = element('li', hazard.label + ' · ' + hazard.places.join(', '));
+          item.style.setProperty('--dot', hazard.color);
           return item;
         }));
         card.append(list);
-      }
-      if (!available.length) card.append(element('p', 'Bu saat için rota tahmini yok.'));
-      else if (available.length < option.provinces.length) card.append(element('p', 'Rotanın bir kısmı için tahmin yok.'));
-      else if (!notes.size) card.append(element('p', index ? 'Öne çıkan hava koşulu aynı.' : 'Yağış veya sis öne çıkmıyor.'));
-      return {card, departure};
-    }).sort((a, b) => a.departure - b.departure).map(({card}) => card);
+      } else card.append(element('p', 'Yağış, sis veya buzlanma beklenmiyor.'));
+      return {card, departure, best: option === best};
+    // The recommendation leads, so it is seen without scrolling; the rest keep clock order.
+    }).sort((a, b) => (b.best - a.best) || (a.departure - b.departure)).map(({card}) => card);
+  }
+
+  // Scans departures every two hours, from six hours before to twelve after the chosen time.
+  // Only weather events are compared; when to leave stays the traveller's call.
+  function candidates(original) {
+    const hour = 3_600_000;
+    const earliest = Date.now() + 10 * 60_000;
+    const out = [];
+    for (let offset = -6; offset <= 12; offset += 2) {
+      const at = original + offset * hour;
+      if (offset && at > earliest) out.push(new Date(at).toISOString());
+    }
+    return out;
   }
 
   byId('compare').addEventListener('click', async () => {
@@ -200,24 +248,36 @@ export function setupTripExtras({byId, time, turkeyDate, condition, band, snapsh
     const current = snapshot();
     if (!current) return;
     const original = Date.parse(current.input.departureAt);
-    const hour = 3600000;
-    const earlier = original - 2 * hour;
-    const now = Date.now();
     byId('compare-options').replaceChildren();
-    if (original <= now) {
+    if (original <= Date.now()) {
       byId('compare-status').textContent = 'Çıkış saati geçti. Rotayı düzenleyip yeni bir çıkış saati seç.';
       return;
     }
-    const alternatives = [earlier <= now ? original + hour : earlier, original + 2 * hour]
-      .map(at => new Date(at).toISOString());
+    const alternatives = candidates(original);
+    if (!alternatives.length) {
+      byId('compare-status').textContent = 'Karşılaştıracak başka bir çıkış saati yok.';
+      return;
+    }
     const controller = new AbortController();
     comparisonRequest = controller;
-    byId('compare-status').textContent = 'Geçiş saatleri karşılaştırılıyor…';
+    byId('compare-status').textContent = 'Önümüzdeki saatler taranıyor…';
     try {
       const options = await api('/api/v1/trip-plans/compare', {trip: current.input, alternatives}, controller);
       if (comparisonRequest !== controller) return;
-      byId('compare-options').replaceChildren(...compareCards(options));
-      byId('compare-status').textContent = '';
+      const usable = options.filter(option => score(option).unknown < .2);
+      const best = usable.reduce((pick, option) => {
+        if (!pick) return option;
+        const difference = score(option).value - score(pick).value;
+        if (Math.abs(difference) > .05) return difference < 0 ? option : pick;
+        const distance = at => Math.abs(Date.parse(at.departureAt) - original);
+        return distance(option) < distance(pick) ? option : pick;
+      }, null);
+      byId('compare-options').replaceChildren(...bestCards(options, best));
+      byId('compare-options').classList.add('rh-best');
+      byId('compare-status').textContent = !best ? 'Bu saatler için yeterli tahmin yok.'
+        : best === options[0] ? 'Seçtiğin saatte ' + hazardText(best) + '; taranan saatler arasında en hafif hava bu saatte.'
+          : 'Seçtiğin saatte: ' + hazardText(options[0]) + '. Taranan saatler içinde en hafif hava ' + time(best.departureAt)
+            + ' çıkışında (varış ' + time(best.arrivalAt) + '): ' + hazardText(best) + '.';
     } catch (error) {
       if (comparisonRequest === controller && !comparison.hidden) {
         byId('compare-status').textContent = error.message || 'Saatler karşılaştırılamadı. Paneli kapatıp yeniden dene.';
@@ -229,50 +289,43 @@ export function setupTripExtras({byId, time, turkeyDate, condition, band, snapsh
     return readList(savedKey).map(normalizeTrip).filter(Boolean);
   }
 
+  const sameTrip = (a, b) => a.origin === b.origin && a.destination === b.destination
+    && JSON.stringify(a.stops) === JSON.stringify(b.stops);
+
+  // Every calculated trip is remembered here automatically; the newest stays on top.
+  function remember(trip) {
+    const current = normalizeTrip(trip);
+    if (!current) return;
+    try {
+      writeList(savedKey, [current, ...savedRoutes().filter(item => !sameTrip(item, current))].slice(0, 8));
+      renderSaved();
+    } catch {
+      // Private browsing can refuse storage; recent searches are a convenience.
+    }
+  }
+
   function renderSaved() {
     const saved = savedRoutes();
     byId('saved').hidden = saved.length === 0;
     byId('saved-list').replaceChildren(...saved.map(item => {
       const row = element('li', '');
       const when = displayDate.format(new Date(item.date + 'T' + item.time + ':00+03:00'));
-      const stops = item.stops.length ? ' · ' + item.stops.length + ' ara nokta' : '';
+      const stops = item.stops.length ? ' · ' + item.stops.length + ' durak' : '';
       row.append(rowButton(routeName(item), when + stops, () => {
           loadTrip(item);
-          byId('origin').focus();
+          byId('submit').focus();
         }),
-        removeButton(routeName(item) + ' kaydını kaldır', () => {
+        removeButton(routeName(item) + ' aramasını listeden kaldır', () => {
           try {
             writeList(savedKey, savedRoutes().filter(route => JSON.stringify(route) !== JSON.stringify(item)));
             renderSaved();
           } catch {
-            byId('entry-status').textContent = 'Tarayıcı kaydedilen rotayı kaldıramadı.';
+            byId('entry-status').textContent = 'Tarayıcı aramayı listeden kaldıramadı.';
           }
         }));
       return row;
     }));
   }
-
-  byId('save').addEventListener('click', () => {
-    byId('share-fallback').hidden = true;
-    const current = normalizeTrip(snapshot());
-    if (!current) return;
-    const saved = savedRoutes();
-    if (saved.some(item => JSON.stringify(item) === JSON.stringify(current))) {
-      message('Bu rota zaten kayıtlı.');
-      return;
-    }
-    if (saved.length >= 20) {
-      message('20 kayıtlı rota sınırına ulaştın. Yeni rota için bir kaydı kaldır.');
-      return;
-    }
-    try {
-      writeList(savedKey, [current, ...saved]);
-      renderSaved();
-      message('Rota bu tarayıcıya kaydedildi.');
-    } catch {
-      message('Tarayıcı rotayı kaydedemedi.');
-    }
-  });
 
   byId('share').addEventListener('click', async () => {
     const current = normalizeTrip(snapshot());
@@ -343,7 +396,8 @@ export function setupTripExtras({byId, time, turkeyDate, condition, band, snapsh
   }
 
   async function notify(item, label) {
-    if (globalThis.Notification?.permission !== 'granted' || !navigator.serviceWorker) return;
+    // Reminders with a push subscription are announced by the server; don't show the same news twice.
+    if (item.push || globalThis.Notification?.permission !== 'granted' || !navigator.serviceWorker) return;
     try {
       const registration = await navigator.serviceWorker.getRegistration();
       if (registration?.active) {
@@ -413,6 +467,30 @@ export function setupTripExtras({byId, time, turkeyDate, condition, band, snapsh
     }
   }
 
+  // Subscribes this device to Web Push so the server can deliver the result with the app closed.
+  async function pushSubscription() {
+    if (!navigator.serviceWorker || !globalThis.PushManager || !globalThis.Notification) return null;
+    try {
+      const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+      if (permission !== 'granted') return null;
+      const registration = await navigator.serviceWorker.register('./reminder-worker.js');
+      await navigator.serviceWorker.ready;
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        const key = await api(remindersPath + '/push-key');
+        if (!key?.publicKey) return null;
+        const raw = atob(key.publicKey.replace(/-/g, '+').replace(/_/g, '/'));
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, character => character.charCodeAt(0)),
+        });
+      }
+      const {endpoint, keys} = subscription.toJSON();
+      return endpoint && keys?.p256dh && keys?.auth ? {endpoint, keys: {p256dh: keys.p256dh, auth: keys.auth}} : null;
+    } catch {
+      return null;
+    }
+  }
+
   byId('remind').addEventListener('click', () => {
     message('');
     byId('share-fallback').hidden = true;
@@ -432,7 +510,7 @@ export function setupTripExtras({byId, time, turkeyDate, condition, band, snapsh
       message('10 hatırlatma sınırına ulaştın. Yeni hatırlatma için birini kaldır.');
       return;
     }
-    const submit = event.submitter;
+    const submit = event.submitter ?? event.target.querySelector('[type="submit"]');
     submit.disabled = true;
     const baseline = {};
     for (const visit of current.visits) {
@@ -445,19 +523,19 @@ export function setupTripExtras({byId, time, turkeyDate, condition, band, snapsh
     const leadMinutes = Number(byId('lead').value);
     try {
       writeList(remindersKey, localReminders());
-      if (globalThis.Notification?.permission === 'default' && navigator.serviceWorker) {
-        void Notification.requestPermission().catch(() => {});
-      }
-      if (navigator.serviceWorker) void navigator.serviceWorker.register('./reminder-worker.js').catch(() => {});
-      const view = await api(remindersPath, {trip: current.input, leadMinutes, baseline});
+      const push = await pushSubscription();
+      const view = await api(remindersPath, {trip: current.input, leadMinutes, baseline, ...(push ? {push} : {})});
       try {
-        writeList(remindersKey, [{id: view.id, name: routeName(current), view}, ...localReminders()]);
+        writeList(remindersKey, [{id: view.id, name: routeName(current), view, push: Boolean(push)}, ...localReminders()]);
       } catch (error) {
         void fetch(remindersPath + '/' + view.id, {method: 'DELETE'}).catch(() => {});
         throw error;
       }
       toggle(byId('remind'), byId('remind-form'), false);
-      message('Hatırlatma kuruldu.');
+      message(push ? 'Hatırlatma kuruldu. Sonuç, uygulama kapalı olsa da bu cihaza bildirim olarak gelecek.'
+        : globalThis.Notification?.permission === 'denied'
+          ? 'Hatırlatma kuruldu. Bildirim izni kapalı olduğu için sonucu uygulamayı açınca göreceksin.'
+          : 'Hatırlatma kuruldu. Bu tarayıcı arka planda bildirim desteklemiyor; sonucu uygulamayı açınca göreceksin.');
       void refreshReminders();
     } catch (error) {
       message(error.message || 'Hatırlatma kurulamadı. Tekrar dene.');
@@ -478,5 +556,5 @@ export function setupTripExtras({byId, time, turkeyDate, condition, band, snapsh
   loadSharedTrip();
   renderSaved();
   void refreshReminders();
-  return {reset};
+  return {reset, remember};
 }

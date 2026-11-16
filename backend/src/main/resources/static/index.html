@@ -4,6 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b0e11">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="RotaHava">
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="description" content="Güzergâhındaki illerin tahmini geçiş saatlerini ve yol üzerindeki hava durumunu gör.">
@@ -11,8 +17,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&amp;display=swap">
-  <link rel="stylesheet" href="./styles.css?v=gece14">
-  <script type="module" src="./app.js?v=gece17"></script>
+  <link rel="stylesheet" href="./styles.css?v=gece24">
+  <script type="module" src="./app.js?v=gece30"></script>
 </head>
 <body>
 <div class="rh-app" id="rota-hava-cities">
@@ -47,6 +53,7 @@
             </div>
             <button class="rh-icon-button rh-swap" id="rh-swap" type="button" aria-label="Başlangıç ve varışı değiştir"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#swap"></use></svg></button>
           </div>
+          <button class="rh-button rh-plain rh-locate" id="rh-locate" type="button"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#location"></use></svg>Konumumdan başla</button>
 
           <div class="rh-when">
             <label class="rh-row rh-row-setting">
@@ -62,13 +69,12 @@
           </div>
           <p class="rh-footnote">Saatler Türkiye saatidir. Yer için il veya ilçe adı yaz.</p>
 
-          <h2 class="rh-section-title" id="rh-waypoint-help">Ara noktalar</h2>
+          <h2 class="rh-section-title" id="rh-waypoint-title">Duraklar</h2>
           <div class="rh-group rh-waypoint-editor">
-            <div id="rh-waypoints" aria-describedby="rh-waypoint-help"></div>
-            <button class="rh-row rh-row-action" id="rh-via" type="button"><svg class="rh-icon rh-row-icon rh-add-mark" aria-hidden="true" focusable="false"><use href="./icons.svg#plus-circle"></use></svg><span class="rh-row-label">Geçiş noktası ekle</span></button>
-            <button class="rh-row rh-row-action" id="rh-entry-add" type="button"><svg class="rh-icon rh-row-icon rh-add-mark" aria-hidden="true" focusable="false"><use href="./icons.svg#plus-circle"></use></svg><span class="rh-row-label">Mola ekle</span></button>
+            <div id="rh-waypoints" aria-labelledby="rh-waypoint-title" aria-describedby="rh-waypoint-help"></div>
+            <button class="rh-row rh-row-action" id="rh-entry-add" type="button"><svg class="rh-icon rh-row-icon rh-add-mark" aria-hidden="true" focusable="false"><use href="./icons.svg#plus-circle"></use></svg><span class="rh-row-label">Durak ekle</span></button>
           </div>
-          <p class="rh-footnote">Geçiş noktası mola süresi eklemez. Mola süresi sonraki geçiş saatlerine eklenir.</p>
+          <p class="rh-footnote" id="rh-waypoint-help">Durakta kalacağın süreyi yazarsan sonraki saatler o kadar kayar. Boş bırakırsan yalnızca oradan geçilir.</p>
 
           <p id="rh-entry-status" class="rh-status" role="status"></p>
           <div class="rh-form-actions">
@@ -85,7 +91,7 @@
       </details>
 
       <details id="rh-saved" class="rh-group rh-disclosure" hidden open>
-        <summary class="rh-row"><svg class="rh-icon rh-row-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#bookmark"></use></svg><span class="rh-row-label">Kayıtlı rotalar</span><svg class="rh-icon rh-row-chevron" aria-hidden="true" focusable="false"><use href="./icons.svg#chevron-down"></use></svg></summary>
+        <summary class="rh-row"><svg class="rh-icon rh-row-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#clock"></use></svg><span class="rh-row-label">Son aramalar</span><svg class="rh-icon rh-row-chevron" aria-hidden="true" focusable="false"><use href="./icons.svg#chevron-down"></use></svg></summary>
         <ul id="rh-saved-list" class="rh-list"></ul>
       </details>
     </section>
@@ -102,6 +108,11 @@
         <p class="rh-subtitle">Çıkış <strong id="rh-route-departure">—</strong> <span aria-hidden="true">·</span> <span id="rh-count">— il</span></p>
         <div id="rh-stops" class="rh-stops"></div>
       </header>
+
+      <section id="rh-verdict" class="rh-verdict" aria-live="polite" hidden>
+        <p class="rh-verdict-title"><span id="rh-verdict-icon" class="rh-verdict-icon" aria-hidden="true"></span><span id="rh-verdict-title"></span></p>
+        <ul id="rh-verdict-notes" class="rh-verdict-notes"></ul>
+      </section>
 
       <dl class="rh-hero">
         <div class="rh-hero-main"><dt>Tahmini varış</dt><dd><span id="rh-arrival">—</span><small id="rh-arrival-day"></small></dd></div>
@@ -121,8 +132,8 @@
 
       <div id="rh-trip-tools" class="rh-tools" hidden>
         <div class="rh-action-row" role="group" aria-label="Rota eylemleri">
-          <button class="rh-action" type="button" id="rh-compare" aria-expanded="false" aria-controls="rh-comparison"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#clock"></use></svg><span>Karşılaştır</span></button>
-          <button class="rh-action" type="button" id="rh-save"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#bookmark"></use></svg><span>Kaydet</span></button>
+          <button class="rh-action" type="button" id="rh-compare" aria-expanded="false" aria-controls="rh-comparison"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#clock"></use></svg><span>En iyi saat</span></button>
+          <button class="rh-action" type="button" id="rh-return"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#swap"></use></svg><span>Dönüş</span></button>
           <button class="rh-action" type="button" id="rh-share"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#share"></use></svg><span>Paylaş</span></button>
           <button class="rh-action" type="button" id="rh-remind" aria-expanded="false" aria-controls="rh-remind-form"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#bell"></use></svg><span>Hatırlat</span></button>
         </div>
@@ -130,8 +141,8 @@
         <label id="rh-share-fallback" class="rh-group rh-row rh-row-setting" hidden><span class="rh-row-label">Bağlantı</span>
           <input id="rh-share-link" type="url" readonly>
         </label>
-        <section id="rh-comparison" class="rh-sheet" aria-label="Çıkış saati karşılaştırması" hidden>
-          <h2 class="rh-section-title">Farklı çıkış saatleri</h2>
+        <section id="rh-comparison" class="rh-sheet" aria-label="En iyi çıkış saati" hidden>
+          <h2 class="rh-section-title">En iyi çıkış saati</h2>
           <p id="rh-compare-status" class="rh-footnote" role="status"></p>
           <div id="rh-compare-options" class="rh-options"></div>
         </section>
@@ -146,7 +157,7 @@
               </select>
             </label>
           </div>
-          <p class="rh-footnote">Sunucu çıkıştan önce tahmini kontrol eder. Uygulama açıksa ve bildirim izni verdiysen cihazında uyarı görürsün.</p>
+          <p class="rh-footnote" id="rh-remind-help">Çıkıştan önce tahmini yeniden kontrol eder, sonucu bu cihaza bildirim olarak göndeririz. Uygulama kapalıyken de bildirim gelmesi için bildirim iznini ver; iPhone'da önce RotaHava'yı ana ekrana ekle.</p>
           <button class="rh-button rh-tinted" type="submit">Hatırlatma kur</button>
         </form>
       </div>
@@ -158,8 +169,8 @@
       </section>
 
       <div class="rh-group">
-        <button class="rh-row rh-row-action" id="rh-route-choices" type="button" aria-expanded="false" aria-controls="rh-route-options" disabled><svg class="rh-icon rh-row-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#route"></use></svg><span class="rh-row-label">Rota seçenekleri</span><svg class="rh-icon rh-row-chevron" aria-hidden="true" focusable="false"><use href="./icons.svg#chevron-right"></use></svg></button>
-        <button class="rh-row rh-row-action" id="rh-add" type="button" disabled><svg class="rh-icon rh-row-icon rh-add-mark" aria-hidden="true" focusable="false"><use href="./icons.svg#plus-circle"></use></svg><span class="rh-row-label">Mola ekle</span></button>
+        <button class="rh-row rh-row-action" id="rh-route-choices" type="button" aria-expanded="false" aria-controls="rh-route-options" hidden><svg class="rh-icon rh-row-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#route"></use></svg><span class="rh-row-label">Rota seçenekleri</span><svg class="rh-icon rh-row-chevron" aria-hidden="true" focusable="false"><use href="./icons.svg#chevron-right"></use></svg></button>
+        <button class="rh-row rh-row-action" id="rh-add" type="button" disabled><svg class="rh-icon rh-row-icon rh-add-mark" aria-hidden="true" focusable="false"><use href="./icons.svg#plus-circle"></use></svg><span class="rh-row-label">Durak ekle</span></button>
       </div>
 
       <section id="rh-route-options" class="rh-sheet" aria-labelledby="rh-route-options-title" hidden>
@@ -172,14 +183,6 @@
         <div class="rh-section-heading"><h2 id="rh-timeline-title" class="rh-section-title">Güzergâhtaki iller</h2><span class="rh-caption">Tahmini geçiş · TSİ</span></div>
         <ol id="rh-cities" class="rh-group rh-cities" aria-label="Rota sırasına göre il tahminleri"></ol>
         <p id="rh-short-crossing-note" class="rh-footnote" hidden>Yolun il sınırları içinde kısa kaldığı kesimler de listede yer alır.</p>
-        <div class="rh-inline-feedback" id="rh-hide-feedback" hidden>
-          <p id="rh-hide-message" role="status"></p>
-          <button class="rh-button rh-plain" id="rh-undo-hide" type="button">Geri al</button>
-        </div>
-        <details id="rh-hidden-cities" class="rh-group rh-disclosure" hidden>
-          <summary class="rh-row"><span class="rh-row-label">Gizlenen iller</span><svg class="rh-icon rh-row-chevron" aria-hidden="true" focusable="false"><use href="./icons.svg#chevron-down"></use></svg></summary>
-          <ul id="rh-hidden-list" class="rh-list"></ul>
-        </details>
       </section>
 
       <footer class="rh-sources">
@@ -208,7 +211,7 @@
           <h2 id="rh-scene-samples-title" class="rh-section-title"></h2>
           <div id="rh-scene-samples" class="rh-samples"></div>
         </section>
-        <dl id="rh-scene-metrics" class="rh-group rh-metrics"></dl>
+        <ul id="rh-scene-facts" class="rh-facts"></ul>
       </section>
       <div class="rh-detail-actions">
         <button class="rh-button rh-primary" id="rh-show-segment" type="button"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#scope"></use></svg>Haritada göster</button>
@@ -237,7 +240,6 @@
         <g id="rh-route-labels"></g>
         <g id="rh-weather-markers"></g>
         <g id="rh-weather-chips"></g>
-        <g id="rh-traveler" visibility="hidden"><circle r="9" class="rh-traveler-outer"/><circle r="4" class="rh-traveler-inner"/></g>
       </svg>
 
       <div class="rh-map-controls" role="group" aria-label="Harita kontrolleri">
@@ -250,10 +252,7 @@
 
       <section class="rh-dock" id="rh-dock" aria-label="Yol boyunca hava" hidden>
         <div class="rh-dock-head">
-          <div class="rh-map-play">
-            <button type="button" id="rh-play" class="rh-play" disabled><span id="rh-play-icon" aria-hidden="true"><svg class="rh-icon" aria-hidden="true" focusable="false"><use href="./icons.svg#play"></use></svg></span><span id="rh-play-label" class="rh-play-label">Rotayı oynat</span></button>
-            <div class="rh-dock-title"><h2>Yol boyunca hava</h2><output id="rh-play-time" aria-live="off"></output></div>
-          </div>
+          <div class="rh-dock-title"><h2>Yol boyunca hava</h2><p id="rh-dock-range"></p></div>
           <div class="rh-map-legend" id="rh-map-legend" hidden><ul id="rh-map-weather-key"></ul></div>
         </div>
         <div id="rh-ribbon-dock" class="rh-ribbon-slot"></div>

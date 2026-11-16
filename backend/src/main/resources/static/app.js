@@ -2,10 +2,10 @@ import countries from './map-data.js';
 import provinceMap from './province-map-data.js';
 import provinceLabels from './province-label-data.js?v=il-adlari';
 import {setupMapTiles} from './map-tiles.js';
-import {weatherText, weatherSignals, signalStrength} from './route-weather.js?v=gece';
+import {weatherText, weatherSignals, signalStrength} from './route-weather.js?v=gece23';
 import {setupPlaceSuggestions} from './place-suggestions.js';
-import {setupWaypointEditor} from './waypoint-editor.js?v=gece16';
-import {setupTripExtras} from './trip-extras.js?v=gece16';
+import {setupWaypointEditor} from './waypoint-editor.js?v=gece20';
+import {setupTripExtras} from './trip-extras.js?v=gece28';
 
 const byId = id => document.getElementById('rh-' + id);
 const geo = byId('geo');
@@ -15,7 +15,6 @@ const entry = byId('entry');
 const results = byId('results');
 const departureDate = byId('date');
 const departureTime = byId('departure');
-const traveler = byId('traveler');
 const weatherDetail = byId('detail');
 const panel = byId('panel');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -63,14 +62,11 @@ let cityButtons = [];
 let stops = [];
 let selected = null;
 let pending = null;
-let frame = 0;
-let travelerPosition = null;
 let showCompactDetail = false;
 let detailClosed = false;
 let optionRequest = null;
 let resetRouteOnRetry = false;
 let followCurrentDeparture = true;
-const hiddenCities = new Set();
 const mapVectorScale = 1_000_000;
 let mapView = null;
 let mapCenter = null;
@@ -140,9 +136,7 @@ function tint(forecast) {
 
 // A clear sky after dark is a moon, not a sun. Sunrise and sunset come from the date and the longitude
 // (NOAA-style approximation at Turkey's mean latitude), so a summer evening stays light until late.
-function weatherIcon(forecast, at, longitude = 35) {
-  const symbol = condition(forecast).icon;
-  if (symbol !== 'sun' || !at) return symbol;
+function isDark(at, longitude = 35) {
   const date = new Date(at);
   const day = (Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
     - Date.UTC(date.getUTCFullYear(), 0, 0)) / 86_400_000;
@@ -156,7 +150,84 @@ function weatherIcon(forecast, at, longitude = 35) {
   const halfDay = Math.acos(Math.max(-1, Math.min(1, cosine))) / radians / 15;
   const solarNoon = 12 - longitude / 15 - equationOfTime / 60;
   const hour = date.getUTCHours() + date.getUTCMinutes() / 60;
-  return Math.abs(hour - solarNoon) > halfDay ? 'moon' : symbol;
+  return Math.abs(hour - solarNoon) > halfDay;
+}
+
+function weatherIcon(forecast, at, longitude = 35) {
+  const symbol = condition(forecast).icon;
+  return symbol === 'sun' && at && isDark(at, longitude) ? 'moon' : symbol;
+}
+
+// Strips a device location's coordinates for display: "Konumum (39.92, 32.85)" reads as "Konumum".
+function placeLabel(name) {
+  const plain = name.includes('(') ? name.slice(0, name.indexOf('(')).trim() : name;
+  return plain.split(',')[0].trim();
+}
+
+// High passes that close or ice over in winter. Coordinates are GeoNames entries (via Open-Meteo geocoding);
+// a route counts as crossing one when its road comes within the given radius.
+const mountainPasses = [
+  ['Bolu Dağı', 40.75, 31.41667, 6000],
+  ['Ilgaz Geçidi', 41.04374, 33.7449, 4000],
+  ['Kop Geçidi', 40.05889, 40.44056, 4000],
+  ['Salmankaş Geçidi', 40.47417, 40.0, 4000],
+  ['Kızıldağ Geçidi', 39.85222, 38.41, 4000],
+  ['Güzeldere Geçidi', 38.18046, 43.9064, 4000],
+  ['Sertavul Geçidi', 36.91417, 33.26611, 4000],
+  ['Gülek Boğazı', 37.28346, 34.78896, 4000],
+];
+
+function meters(latitudeA, longitudeA, latitudeB, longitudeB) {
+  const radians = Math.PI / 180;
+  const dLat = (latitudeB - latitudeA) * radians;
+  const dLon = (longitudeB - longitudeA) * radians;
+  const h = Math.sin(dLat / 2) ** 2
+    + Math.cos(latitudeA * radians) * Math.cos(latitudeB * radians) * Math.sin(dLon / 2) ** 2;
+  return 12_742_000 * Math.asin(Math.sqrt(h));
+}
+
+// The passes this road crosses, with the time you reach each and the forecast there.
+function routePasses() {
+  if (!plan?.geometry?.length) return [];
+  return mountainPasses.flatMap(([name, latitude, longitude, radius]) => {
+    let best = Infinity;
+    let at = -1;
+    plan.geometry.forEach((point, index) => {
+      if (Math.abs(point.latitude - latitude) > .1 || Math.abs(point.longitude - longitude) > .13) return;
+      const distance = meters(point.latitude, point.longitude, latitude, longitude);
+      if (distance < best) {
+        best = distance;
+        at = index;
+      }
+    });
+    if (best > radius) return [];
+    let before = 0;
+    while (before + 1 < plan.route.length && shapeIndex(before + 1) <= at) before++;
+    const after = Math.min(before + 1, plan.route.length - 1);
+    const span = shapeIndex(after) - shapeIndex(before);
+    const share = span > 0 ? (at - shapeIndex(before)) / span : 0;
+    const leave = Date.parse(plan.route[before].departureAt);
+    const arrive = Date.parse(plan.route[after].arrivalAt);
+    const nearest = share < .5 ? before : after;
+    return [{name, at: leave + (arrive - leave) * share, forecast: plan.route[nearest].weather[0]?.forecast}];
+  }).sort((a, b) => a.at - b.at);
+}
+
+// Driving after dark, measured segment by segment along the road.
+function darkness() {
+  const points = plan.route;
+  let darkMs = 0;
+  let change = null;
+  const startsDark = isDark(plan.departureAt, points[0].coordinate.longitude);
+  for (let index = 0; index + 1 < points.length; index++) {
+    const from = Date.parse(points[index].departureAt);
+    const to = Date.parse(points[index + 1].arrivalAt);
+    if (!(to > from)) continue;
+    const dark = isDark((from + to) / 2, (points[index].coordinate.longitude + points[index + 1].coordinate.longitude) / 2);
+    if (dark) darkMs += to - from;
+    if (change === null && dark !== startsDark) change = from;
+  }
+  return {darkMs, startsDark, change};
 }
 
 function visitLongitude(visit) {
@@ -191,9 +262,7 @@ function setBusy(busy) {
   byId('submit-label').textContent = busy && !entry.hidden ? 'Hesaplanıyor…' : 'Rotayı hesapla';
   byId('overview').setAttribute('aria-busy', String(busy));
   byId('cities').setAttribute('aria-busy', String(busy));
-  byId('play').disabled = busy || !plan;
   byId('add').disabled = busy || !plan || stops.length >= 10;
-  byId('route-choices').disabled = busy || !plan;
   byId('trip-tools').hidden = busy || !plan;
   for (const button of cityButtons) button.disabled = busy;
 }
@@ -219,8 +288,6 @@ function groupVisits() {
 function setPlan(response) {
   const previousCode = visits[selected]?.province.code;
   if (!plan || plan.routeId !== response.routeId) {
-    hiddenCities.clear();
-    byId('hide-feedback').hidden = true;
     detailClosed = false;
     showCompactDetail = false;
     mapCenter = null;
@@ -245,8 +312,8 @@ function setPlan(response) {
   const provinces = [...provinceGroups.values()];
   byId('demo').hidden = !plan.demo;
   byId('demo-results').hidden = !plan.demo;
-  byId('route-origin').textContent = trip.origin;
-  byId('route-destination').textContent = trip.destination;
+  byId('route-origin').textContent = placeLabel(trip.origin);
+  byId('route-destination').textContent = placeLabel(trip.destination);
   byId('route-departure').textContent = time(plan.departureAt);
   byId('arrival').textContent = clock(plan.arrivalAt);
   byId('arrival-day').textContent = time(plan.arrivalAt).split(' · ')[1] ?? '';
@@ -265,6 +332,7 @@ function setPlan(response) {
   renderCities();
   selectVisit(selected);
   renderWeatherSummary();
+  renderVerdict();
   drawMap();
   renderStops();
 }
@@ -277,8 +345,6 @@ function clearPlan() {
   routeWeather = [];
   weatherEvents = [];
   selected = null;
-  hiddenCities.clear();
-  byId('hide-feedback').hidden = true;
   detailClosed = true;
   showCompactDetail = false;
   renderCities();
@@ -299,9 +365,11 @@ function clearPlan() {
   byId('scene-label').textContent = 'Tahmin bekleniyor';
   byId('scene-note').textContent = '';
   byId('scene-signals').replaceChildren();
-  renderWeatherMetrics(null);
+  renderFacts(null);
   renderVisitDetails();
   renderWeatherSummary();
+  byId('verdict').hidden = true;
+  closeRouteProbe();
   placeWeatherDetail();
   drawMap();
 }
@@ -313,7 +381,6 @@ async function refreshPlan(alternativeId = null) {
     return;
   }
   pending?.abort();
-  resetPlayback();
   extras.reset();
   closeRouteOptions();
   resetRouteOnRetry = false;
@@ -351,6 +418,8 @@ async function refreshPlan(alternativeId = null) {
     trip.routeId = body.routeId ?? null;
     setPlan(body);
     status('');
+    extras.remember({...trip, stops});
+    void probeRouteChoices();
     if (alternativeId) byId('route-title').focus({preventScroll: true});
     if (fromEntry) {
       entry.hidden = true;
@@ -375,8 +444,8 @@ async function refreshPlan(alternativeId = null) {
 }
 
 function renderStops() {
-  byId('stops').replaceChildren(...stops.map(stop => span('rh-stop', stop.location
-    + (stop.minutes ? ' · ' + stop.minutes + ' dk mola' : ' · Üzerinden geç'))));
+  byId('stops').replaceChildren(...stops.map(stop => span('rh-stop', placeLabel(stop.location)
+    + (stop.minutes ? ' · ' + stop.minutes + ' dk mola' : ' üzerinden'))));
 }
 
 function distanceLabel(meters) {
@@ -426,8 +495,9 @@ function eventDetail(signal, forecast) {
 }
 
 function renderWeatherSummary() {
-  byId('route-summary').hidden = !plan;
   const missing = plan?.route.some(point => point.weather.some(reading => condition(reading.forecast).priority === -1));
+  // With nothing to list, the verdict above already says the road is clear.
+  byId('route-summary').hidden = !plan || (!weatherEvents.length && !missing);
   byId('weather-highlights').replaceChildren(...weatherEvents.map(({signal, reading, visitIndex}) => {
     const visit = visits[visitIndex];
     const row = document.createElement('li');
@@ -467,7 +537,6 @@ function forecastLabel(forecast) {
 function renderCities() {
   const endpointProvinces = new Set([visits[0]?.province.code, visits.at(-1)?.province.code]);
   const rows = [...provinceGroups.values()].map((group, index) => {
-    if (hiddenCities.has(group.province.code)) return null;
     const first = visits[group.indices[0]];
     const {at, forecast} = visits[group.highlightIndex].highlight;
     const firstTime = time(first.from);
@@ -530,19 +599,9 @@ function renderCities() {
     button.setAttribute('aria-pressed', String(group.province.code === visits[selected]?.province.code));
     button.disabled = Boolean(pending);
     const item = document.createElement('li');
-    const controls = document.createElement('div');
-    controls.className = 'rh-city-row';
-    const menu = document.createElement('details');
-    menu.className = 'rh-city-menu';
-    const more = document.createElement('summary');
-    more.append(icon('ellipsis'));
-    more.setAttribute('aria-label', group.province.name + ' satırı seçenekleri');
-    const hide = action('Listeden gizle', () => hideCity(group.province.code));
-    menu.append(more, hide);
-    controls.append(button, menu);
-    item.append(controls);
+    item.append(button);
     return {item, button, shortCrossing, reentered: group.indices.length > 1};
-  }).filter(Boolean);
+  });
   cityButtons = rows.map(row => row.button);
   byId('cities').replaceChildren(...rows.map(row => row.item));
   // Spelled out under the list: the row hints are hover tooltips, which a phone never shows.
@@ -553,7 +612,6 @@ function renderCities() {
   if (rows.some(row => row.shortCrossing)) notes.push('“Kısa geçiş”: yol bu ilin içinde 5 km’den az kalıyor.');
   byId('short-crossing-note').textContent = notes.join(' ');
   byId('short-crossing-note').hidden = !notes.length;
-  renderHiddenCities();
   placeWeatherDetail();
 }
 
@@ -566,38 +624,8 @@ function action(label, handler) {
   return button;
 }
 
-let lastHidden;
-function hideCity(code) {
-  hiddenCities.add(code);
-  lastHidden = code;
-  if (visits[selected]?.province.code === code) {
-    detailClosed = true;
-    showCompactDetail = false;
-  }
-  renderCities();
-  byId('hide-message').textContent = provinceGroups.get(code).province.name + ' kartı gizlendi.';
-  byId('hide-feedback').hidden = false;
-  byId('undo-hide').focus();
-}
 
-function restoreCity(code) {
-  hiddenCities.delete(code);
-  if (code === lastHidden) byId('hide-feedback').hidden = true;
-  renderCities();
-  cityButtons.find(button => button.dataset.province === code)?.focus();
-}
 
-function renderHiddenCities() {
-  const list = byId('hidden-cities');
-  list.hidden = hiddenCities.size === 0;
-  if (list.hidden) list.open = false;
-  byId('hidden-list').replaceChildren(...[...hiddenCities].map(code => {
-    const item = document.createElement('li');
-    const name = provinceGroups.get(code)?.province.name;
-    if (name) item.append(span('', name), action('Göster', () => restoreCity(code)));
-    return item;
-  }));
-}
 
 function placeWeatherDetail() {
   const open = Boolean(plan) && showCompactDetail && !detailClosed && entry.hidden;
@@ -635,7 +663,6 @@ function renderVisitDetails(group) {
 }
 
 function openVisit(index, reading) {
-  resetPlayback();
   detailClosed = false;
   showCompactDetail = true;
   selectVisit(index, reading);
@@ -659,27 +686,26 @@ function visibilityLabel(meters) {
   return meters === 0 ? '0 m' : distanceLabel(meters);
 }
 
-function renderWeatherMetrics(forecast) {
-  const entries = [
-    ['Yağış olasılığı', forecast?.precipitationProbabilityPercent, value => '%' + numberFormatter.format(value)],
-    ['Saatlik yağış', forecast?.precipitationMm, value => numberFormatter.format(value) + ' mm'],
-    ['Saatlik kar', forecast?.snowfallCm > 0 ? forecast.snowfallCm : null, value => numberFormatter.format(value) + ' cm'],
-    ['Rüzgâr hamlesi', forecast?.windGustKmh, value => numberFormatter.format(value) + ' km/sa'],
-    ['Görüş mesafesi', forecast?.visibilityMeters, visibilityLabel],
-  ];
-  const metrics = byId('scene-metrics');
-  metrics.replaceChildren(...entries.flatMap(([label, value, format]) => {
-    if (!Number.isFinite(value)) return [];
-    const row = document.createElement('div');
-    const name = document.createElement('dt');
-    const reading = document.createElement('dd');
-    name.textContent = label;
-    reading.textContent = format(value);
-    row.append(name, reading);
-    return [row];
+// Only the numbers that change how you drive; a calm hour shows none.
+function renderFacts(forecast) {
+  const facts = [];
+  if (Number.isFinite(forecast?.visibilityMeters) && forecast.visibilityMeters < 1000) {
+    facts.push('Görüş ' + visibilityLabel(forecast.visibilityMeters));
+  }
+  if (forecast?.windGustKmh >= 40) facts.push('Rüzgâr hamlesi ' + numberFormatter.format(forecast.windGustKmh) + ' km/sa');
+  if (forecast?.snowfallCm > 0) facts.push('Saatte ' + numberFormatter.format(forecast.snowfallCm) + ' cm kar');
+  else if (forecast?.precipitationMm >= .1) facts.push('Saatte ' + numberFormatter.format(forecast.precipitationMm) + ' mm yağış');
+  else if (forecast?.precipitationProbabilityPercent >= 30) {
+    facts.push('Yağış olasılığı %' + numberFormatter.format(forecast.precipitationProbabilityPercent));
+  }
+  byId('scene-facts').replaceChildren(...facts.map(fact => span('', fact)).map(item => {
+    const row = document.createElement('li');
+    row.append(item);
+    return row;
   }));
-  metrics.hidden = !metrics.childElementCount;
+  byId('scene-facts').hidden = !facts.length;
 }
+
 
 function selectVisit(index, reading = visits[index].highlight) {
   selected = index;
@@ -699,7 +725,7 @@ function selectVisit(index, reading = visits[index].highlight) {
   byId('scene-note').textContent = weather.kind === 'unavailable' ? 'Bu nokta için tahmin yok.'
     : [passageLabel + ' ' + time(visit.from), crossingLabel(visit)].filter(Boolean).join(' · ');
   byId('scene-signals').replaceChildren(...weatherSignals(forecast).filter(signal => signal.key !== forecast.condition).map(signalPill));
-  renderWeatherMetrics(forecast);
+  renderFacts(forecast);
   renderSamples(index, at);
   cityButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.province === visit.province.code)));
   renderVisitDetails(provinceGroups.get(visit.province.code));
@@ -755,6 +781,120 @@ function fraction(at) {
   return Math.max(0, Math.min(1, (value - ribbon.start) / ribbon.total));
 }
 
+function eventSentence({signal, reading, visitIndex}) {
+  const visit = visits[visitIndex];
+  const label = reading.forecast.condition === signal.key ? weatherText(reading.forecast, signal.label) : signal.label;
+  const detail = eventDetail(signal, reading.forecast);
+  const place = visit.province.code === 'OUTSIDE' ? 'yol üzerinde' : visit.province.name;
+  return label + ': ' + place + ', ' + time(reading.at) + ' civarı' + (detail ? ' (' + detail + ')' : '');
+}
+
+// The one-line answer to "should I go?", with at most a few supporting notes under it.
+function renderVerdict() {
+  const box = byId('verdict');
+  const notes = [];
+  const available = visits.some(visit => condition(visit.highlight.forecast).priority >= 0);
+  const missing = plan.route.some(point => point.weather.some(reading => condition(reading.forecast).priority === -1));
+  const [main, ...others] = weatherEvents;
+  let tone = 'clear';
+  let title = 'Yol temiz görünüyor: yağış, sis veya buzlanma beklenmiyor.';
+  let symbol = 'checkmark';
+  if (!available) {
+    tone = 'unknown';
+    title = 'Bu çıkış saati için hava tahmini yok.';
+    symbol = 'info';
+  } else if (main) {
+    tone = main.signal.priority >= 5 ? 'warn' : 'note';
+    title = eventSentence(main);
+    symbol = main.signal.icon;
+    box.style.setProperty('--verdict', main.signal.color);
+  }
+  if (tone !== 'warn' && tone !== 'note') box.style.removeProperty('--verdict');
+  for (const event of others.slice(0, 2)) notes.push({text: eventSentence(event), color: event.signal.color});
+  if (missing && available) notes.push({text: 'Rotanın bir kısmı için tahmin yok.'});
+  const passes = routePasses();
+  for (const pass of passes) {
+    const forecast = pass.forecast;
+    const known = condition(forecast).priority >= 0;
+    const stretch = band(forecast);
+    notes.push({
+      text: pass.name + ': ' + time(pass.at) + ' civarı geçiyorsun'
+        + (known ? ' · ' + temperature(forecast) + ', ' + stretch.label.toLocaleLowerCase('tr') : ''),
+      color: !['CLEAR', 'CLOUDY', 'none'].includes(stretch.key) ? stretch.color : null,
+      mark: 'pass',
+    });
+  }
+  const {darkMs, startsDark, change} = darkness();
+  const total = Date.parse(plan.arrivalAt) - Date.parse(plan.departureAt);
+  if (darkMs > 0 && total > 0) {
+    let text;
+    if (darkMs >= total - 60_000) text = 'Yolun tamamı karanlıkta.';
+    else if (startsDark && change) text = 'Çıkışta hava karanlık; ' + time(change) + ' civarı aydınlanıyor.';
+    else text = 'Yaklaşık ' + drivingLabel(darkMs / 1000) + ' karanlıkta sürüyorsun'
+      + (change ? ' (' + time(change) + ' civarı başlıyor).' : '.');
+    notes.push({text, mark: 'moon'});
+  }
+  const days = (Date.parse(plan.departureAt) - Date.now()) / 86_400_000;
+  if (days >= 3) {
+    notes.push({text: 'Çıkışa ' + Math.floor(days) + ' gün var; tahmin değişebilir. Yaklaşınca tekrar bak ya da hatırlatma kur.',
+      mark: 'info'});
+  }
+  const winter = weatherEvents.some(event => ['ICE', 'SNOW', 'FREEZING_RAIN'].includes(event.signal.key));
+  if (winter || (passes.length && weatherEvents.some(event => event.signal.key === 'COLD'))) {
+    notes.push({text: 'Kapalı yol ve zincir zorunluluğu için: ', link: ['KGM yol durumu', 'https://www.kgm.gov.tr/'],
+      after: ' · Alo 159', mark: 'info'});
+  }
+  box.dataset.tone = tone;
+  byId('verdict-icon').replaceChildren(icon(symbol));
+  byId('verdict-title').textContent = title;
+  byId('verdict-notes').replaceChildren(...notes.map(note => {
+    const item = document.createElement('li');
+    if (note.color) item.style.setProperty('--dot', note.color);
+    if (note.mark) item.dataset.mark = note.mark;
+    item.append(note.text);
+    if (note.link) {
+      const link = document.createElement('a');
+      link.href = note.link[1];
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = note.link[0];
+      item.append(link, note.after ?? '');
+    }
+    return item;
+  }));
+  box.hidden = false;
+}
+
+// OSRM only offers alternatives for trips without stops; ask once in the background and show the
+// "Rota seçenekleri" row only when there is a real choice.
+let routeProbe = null;
+let routeChoices = null;
+function closeRouteProbe() {
+  routeProbe?.abort();
+  routeProbe = null;
+  routeChoices = null;
+  byId('route-choices').hidden = true;
+}
+
+async function probeRouteChoices() {
+  closeRouteProbe();
+  if (!plan || plan.demo || stops.length) return;
+  const controller = new AbortController();
+  routeProbe = controller;
+  try {
+    const response = await fetch('/api/v1/trip-plans/routes', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(tripInput()), signal: controller.signal,
+    });
+    const options = await response.json();
+    if (routeProbe !== controller || !response.ok || !Array.isArray(options)) return;
+    routeChoices = options;
+    byId('route-choices').hidden = options.length < 2;
+  } catch {
+    // No alternatives shown when the routing service is busy; the plan itself is unaffected.
+  }
+}
+
 function ribbonModel() {
   const start = Date.parse(plan.departureAt);
   const total = Date.parse(plan.arrivalAt) - start;
@@ -797,9 +937,21 @@ function ribbonModel() {
   const hours = [];
   for (let at = Math.ceil(start / step) * step; at < start + total; at += step) {
     const position = fraction(at);
-    if (position > .06 && position < .94) hours.push({at, position});
+    // Keeps clear of the start and the bold arrival time at the ends of the axis.
+    if (position > .08 && position < .88) hours.push({at, position});
   }
-  return Object.assign(ribbon, {samples, runs, segments, hours});
+  const nights = [];
+  plan.route.forEach((point, index) => {
+    const next = plan.route[index + 1];
+    if (!next) return;
+    const from = Date.parse(point.departureAt);
+    const to = Date.parse(next.arrivalAt);
+    if (!(to > from) || !isDark((from + to) / 2, point.coordinate.longitude)) return;
+    const last = nights.at(-1);
+    if (last && Math.abs(last.to - fraction(from)) < .002) last.to = fraction(to);
+    else nights.push({from: fraction(from), to: fraction(to)});
+  });
+  return Object.assign(ribbon, {samples, runs, segments, hours, nights});
 }
 
 function buildRibbon() {
@@ -820,6 +972,13 @@ function buildRibbon() {
     chart.append(svg('path', {class: 'rh-ribbon-area', d: curve + 'L1000 100L0 100Z'}),
       svg('path', {class: 'rh-ribbon-line', d: curve}));
     const plot = span('rh-ribbon-plot', '');
+    for (const night of ribbon.nights) {
+      const shade = span('rh-ribbon-night', '');
+      shade.style.left = night.from * 100 + '%';
+      shade.style.width = (night.to - night.from) * 100 + '%';
+      shade.title = 'Karanlık';
+      plot.append(shade);
+    }
     plot.append(chart);
     for (const [kind, value] of [['min', low], ['max', high]]) {
       const dot = span('rh-ribbon-dot', '');
@@ -831,7 +990,16 @@ function buildRibbon() {
     track.append(plot);
     ribbon.range = numberFormatter.format(low) + '° – ' + numberFormatter.format(high) + '°';
     const head = span('rh-ribbon-head', '');
-    head.append(span('', 'Yol boyunca hava'), span('', ribbon.range));
+    head.append(span('', 'Yol boyunca hava'));
+    if (ribbon.nights.length) {
+      // The map legend is hidden on narrow screens, so the hatching explains itself here.
+      const key = span('rh-ribbon-key', 'Karanlık');
+      const swatch = span('rh-legend-swatch', '');
+      swatch.dataset.kind = 'night';
+      key.prepend(swatch);
+      head.append(key);
+    }
+    head.append(span('', ribbon.range));
     root.append(head);
   }
   const strip = span('rh-ribbon-band', '');
@@ -916,6 +1084,7 @@ function renderRibbons() {
   byId('ribbon-panel').hidden = !ribbon;
   for (const slot of ribbonSlots) slot.replaceChildren(...(ribbon ? [buildRibbon()] : []));
   const kinds = new Map((ribbon?.runs ?? []).map(run => [run.kind.key, run.kind]));
+  if (ribbon?.nights.length) kinds.set('night', {key: 'night', color: 'transparent', label: 'Karanlık'});
   byId('map-legend').hidden = !kinds.size;
   byId('map-weather-key').replaceChildren(...[...kinds.values()].map(kind => {
     const item = document.createElement('li');
@@ -925,7 +1094,7 @@ function renderRibbons() {
     item.append(swatch, kind.label);
     return item;
   }));
-  byId('play-time').textContent = ribbon?.range ? 'Sıcaklık ' + ribbon.range : '';
+  byId('dock-range').textContent = ribbon?.range ? 'Sıcaklık ' + ribbon.range + ' · geçeceğin saate göre' : '';
 }
 
 function markRibbonSelection() {
@@ -947,14 +1116,6 @@ function markRibbonSelection() {
   }
 }
 
-function markRibbonPlayhead(position) {
-  for (const slot of ribbonSlots) {
-    const playhead = slot.querySelector('.rh-ribbon-playhead');
-    if (!playhead) continue;
-    playhead.hidden = position == null;
-    if (position != null) playhead.style.left = position * 100 + '%';
-  }
-}
 
 function svg(tag, attributes, label) {
   const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -965,7 +1126,7 @@ function svg(tag, attributes, label) {
 
 function icon(name) {
   const element = svg('svg', {class: 'rh-icon', 'aria-hidden': 'true', focusable: 'false'});
-  element.append(svg('use', {href: './icons.svg?v=gece16#' + name}));
+  element.append(svg('use', {href: './icons.svg?v=gece20#' + name}));
   return element;
 }
 
@@ -1035,6 +1196,11 @@ async function openRouteOptions() {
   byId('route-options').hidden = false;
   byId('route-choices').setAttribute('aria-expanded', 'true');
   byId('route-options-list').replaceChildren();
+  if (routeChoices?.length > 1) {
+    renderRouteOptions(routeChoices);
+    byId('route-options-status').textContent = 'Hava tahmini seçtiğin yol için hesaplanır.';
+    return;
+  }
   byId('route-options-status').textContent = 'Yol seçenekleri aranıyor…';
   const timeout = setTimeout(() => controller.abort(), 30000);
   try {
@@ -1122,7 +1288,6 @@ function drawMap() {
   drawWeatherLayer();
   drawSelectedSegments();
   drawMarkers();
-  if (travelerPosition) drawTraveler();
 }
 
 function projectMapCoordinate(coordinate) {
@@ -1258,7 +1423,7 @@ function drawWeatherLayer() {
       svg('circle', {cx: x, cy: top, r: 11}));
     const symbol = svg('svg', {x: x - 7.5, y: top - 7.5, width: 15, height: 15,
       viewBox: '0 0 24 24', class: 'rh-icon'});
-    symbol.append(svg('use', {href: './icons.svg?v=gece16#' + signal.icon, width: 24, height: 24}));
+    symbol.append(svg('use', {href: './icons.svg?v=gece20#' + signal.icon, width: 24, height: 24}));
     marker.append(symbol);
     markers.push(marker);
   }
@@ -1320,7 +1485,7 @@ function drawMarkers() {
       cx: x, cy: y, r: current ? 6 : 4, class: 'rh-marker',
       'data-current': current, 'data-weather': condition(visit.highlight.forecast).kind,
     });
-    const text = visit.firstPoint === 0 ? trip.origin.split(',')[0] : visit.province.name + ' il sınırı';
+    const text = visit.firstPoint === 0 ? placeLabel(trip.origin) : visit.province.name + ' il sınırı';
     // Keep the name clear of the weather pins drawn on the road; try the other side when one covers it.
     labelMeasure.font = '600 13px ' + getComputedStyle(geo).fontFamily;
     const half = labelMeasure.measureText(text).width / 2 + 3;
@@ -1334,7 +1499,7 @@ function drawMarkers() {
   if (shape.length > 1) {
     const [x, y] = shape.at(-1);
     markers.push(svg('circle', {cx: x, cy: y, r: 5, class: 'rh-marker', 'data-current': 'true'}));
-    markers.push(svg('text', {x, y: y + 19, class: 'rh-waypoint-label', 'text-anchor': 'middle'}, trip.destination.split(',')[0]));
+    markers.push(svg('text', {x, y: y + 19, class: 'rh-waypoint-label', 'text-anchor': 'middle'}, placeLabel(trip.destination)));
   }
   byId('route-labels').replaceChildren(...markers);
   drawWeatherChips();
@@ -1409,7 +1574,7 @@ function drawWeatherChips() {
       const symbol = svg('svg', {x: place.left + 7, y: place.top + 4, width: 16, height: 16, viewBox: '0 0 24 24',
         class: 'rh-icon', color: tint(forecast)});
       const name = weatherIcon(forecast, at, visitLongitude(visits[group.highlightIndex]));
-      symbol.append(svg('use', {href: './icons.svg?v=gece16#' + name, width: 24, height: 24}));
+      symbol.append(svg('use', {href: './icons.svg?v=gece20#' + name, width: 24, height: 24}));
       chip.append(symbol);
     }
     chip.append(svg('text', {x: place.left + 27, y: place.top + chipHeight / 2}, label));
@@ -1423,82 +1588,13 @@ function shapeIndex(point) {
   return plan.route[point].geometryIndex ?? point;
 }
 
-function drawTraveler() {
-  const [from, to, progress] = travelerPosition;
-  let left = shapeIndex(from);
-  let right = shapeIndex(to);
-  const distance = shapeDistances[left] + (shapeDistances[right] - shapeDistances[left]) * progress;
-  while (left + 1 < right) {
-    const middle = (left + right) >> 1;
-    if (shapeDistances[middle] <= distance) left = middle;
-    else right = middle;
-  }
-  const [x1, y1] = shape[left];
-  const [x2, y2] = shape[right];
-  const span = shapeDistances[right] - shapeDistances[left];
-  const ratio = span > 0 ? (distance - shapeDistances[left]) / span : 0;
-  traveler.setAttribute('transform', 'translate(' + (x1 + (x2 - x1) * ratio) + ' ' + (y1 + (y2 - y1) * ratio) + ')');
-}
 
-function stopPlayback() {
-  cancelAnimationFrame(frame);
-  frame = 0;
-  byId('play-label').textContent = 'Rotayı oynat';
-  byId('play-icon').replaceChildren(icon('play'));
-}
 
-function resetPlayback() {
-  stopPlayback();
-  travelerPosition = null;
-  traveler.setAttribute('visibility', 'hidden');
-  byId('play-time').textContent = ribbon?.range ? 'Sıcaklık ' + ribbon.range : '';
-  delete byId('play-time').dataset.playing;
-  markRibbonPlayhead(null);
-}
 
-function playRoute() {
-  if (frame) {
-    stopPlayback();
-    return;
-  }
-  if (!plan || pending || points.length < 2) return;
-  const schedule = plan.route.flatMap((point, index) => {
-    const at = Date.parse(point.arrivalAt);
-    const departure = Date.parse(point.departureAt);
-    return departure > at ? [{index, at}, {index, at: departure}] : [{index, at}];
-  });
-  const first = schedule[0].at;
-  const duration = schedule.at(-1).at - first;
-  const started = performance.now();
-  selectVisit(0);
-  byId('play-label').textContent = 'Durdur';
-  byId('play-icon').replaceChildren(icon('stop'));
-  traveler.setAttribute('visibility', 'visible');
-  let segment = 0;
-
-  function tick(now) {
-    const progress = reducedMotion.matches ? 1 : Math.min((now - started) / 7000, 1);
-    const at = first + progress * duration;
-    while (segment < schedule.length - 2 && schedule[segment + 1].at <= at) segment++;
-    const before = schedule[segment];
-    const after = schedule[segment + 1];
-    const fraction = after.at > before.at ? (at - before.at) / (after.at - before.at) : 1;
-    travelerPosition = [before.index, after.index, fraction];
-    drawTraveler();
-    const visitIndex = routeVisits[at >= after.at ? after.index : before.index];
-    if (visitIndex !== selected) selectVisit(visitIndex);
-    byId('play-time').textContent = time(at) + ' · ' + visits[visitIndex].province.name;
-    byId('play-time').dataset.playing = 'true';
-    markRibbonPlayhead(progress);
-    if (progress < 1) frame = requestAnimationFrame(tick);
-    else resetPlayback();
-  }
-  frame = requestAnimationFrame(tick);
-}
 
 byId('add').addEventListener('click', () => {
   openEditor();
-  waypoints.add(30);
+  waypoints.add();
 });
 updateDepartureFields();
 setInterval(() => {
@@ -1527,7 +1623,6 @@ function loadTrip(snapshot, message = '') {
   if (!results.hidden) {
     pending?.abort();
     pending = null;
-    resetPlayback();
     results.hidden = true;
     entry.hidden = false;
     showCompactDetail = false;
@@ -1547,9 +1642,9 @@ function loadTrip(snapshot, message = '') {
   renderStops();
 }
 
-const waypoints = setupWaypointEditor(byId('waypoints'), byId('via'), byId('entry-add'));
+const waypoints = setupWaypointEditor(byId('waypoints'), byId('entry-add'));
 const extras = setupTripExtras({
-  byId, time, turkeyDate, condition, band,
+  byId, time, turkeyDate, condition, band, placeLabel,
   snapshot: () => plan && !pending ? {...trip, stops, input: tripInput(), visits} : null,
   loadTrip,
   useTime: (date, time) => {
@@ -1566,6 +1661,31 @@ const extras = setupTripExtras({
 });
 setupPlaceSuggestions(byId('origin'), byId('origin-options'));
 setupPlaceSuggestions(byId('destination'), byId('destination-options'));
+byId('locate').hidden = !('geolocation' in navigator);
+byId('locate').addEventListener('click', () => {
+  status('Konumun alınıyor…');
+  navigator.geolocation.getCurrentPosition(position => {
+    const {latitude, longitude} = position.coords;
+    byId('origin').value = 'Konumum (' + latitude.toFixed(4) + ', ' + longitude.toFixed(4) + ')';
+    status('');
+    (byId('destination').value ? byId('submit') : byId('destination')).focus();
+  }, error => {
+    status(error.code === 1 ? 'Konum izni verilmedi. Başlangıç için bir il veya ilçe yaz.'
+      : 'Konum alınamadı. Başlangıç için bir il veya ilçe yaz.', true);
+  }, {enableHighAccuracy: false, timeout: 10000, maximumAge: 300000});
+});
+
+// The way back: places and stops reversed, leaving an hour after the planned arrival.
+byId('return').addEventListener('click', () => {
+  if (!plan) return;
+  const halfHour = 30 * 60_000;
+  const back = new Date(Math.ceil((Date.parse(plan.arrivalAt) + 2 * halfHour) / halfHour) * halfHour);
+  loadTrip({origin: trip.destination, destination: trip.origin, date: turkeyDate(back), time: timeFormatter.format(back),
+    stops: [...stops].reverse(), routeId: null},
+  'Dönüş hazır: yerler ve duraklar ters çevrildi, çıkış varıştan 1 saat sonrasına kondu. Saati kontrol edip hesapla.');
+  departureTime.focus();
+});
+
 byId('swap').addEventListener('click', () => {
   const origin = byId('origin');
   const destination = byId('destination');
@@ -1621,7 +1741,6 @@ byId('form').addEventListener('submit', event => {
 function openEditor() {
   pending?.abort();
   pending = null;
-  resetPlayback();
   results.hidden = true;
   entry.hidden = false;
   showCompactDetail = false;
@@ -1640,7 +1759,6 @@ function openEditor() {
 byId('edit').addEventListener('click', openEditor);
 byId('detail-edit').addEventListener('click', openEditor);
 byId('route-choices').addEventListener('click', openRouteOptions);
-byId('undo-hide').addEventListener('click', () => restoreCity(lastHidden));
 byId('detail-close').addEventListener('click', () => {
   detailClosed = true;
   showCompactDetail = false;
@@ -1703,8 +1821,11 @@ byId('entry-route-reset').addEventListener('click', () => {
   trip.routeId = null;
   byId('form').requestSubmit();
 });
-byId('play').addEventListener('click', playRoute);
 prepareMapVectors();
 document.fonts.ready.then(drawProvinceLabels);
 new ResizeObserver(drawMap).observe(geo);
 new ResizeObserver(queueMapDraw).observe(byId('dock'));
+// Registering the worker up front makes the app installable and ready for reminder notifications.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./reminder-worker.js').catch(() => {}));
+}

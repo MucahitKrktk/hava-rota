@@ -27,6 +27,8 @@ final class OsrmRoutingProvider implements RoutingProvider {
             "kocaeli", "İzmit,Kocaeli", "sakarya", "Adapazarı,Sakarya", "hatay", "Antakya,Hatay");
     private static final String BAD_ROUTE = "Rota servisi eksik veya geçersiz yol verisi döndürdü. Tekrar dene.";
     private static final String BAD_GEOCODING = "Yer arama servisi geçersiz veri döndürdü. Tekrar dene.";
+    private static final java.util.regex.Pattern TYPED_COORDINATE = java.util.regex.Pattern.compile(
+            "(?:[^()0-9-]*\\()?\\s*(-?\\d{1,2}\\.\\d{1,7})\\s*,\\s*(-?\\d{1,3}\\.\\d{1,7})\\s*\\)?");
     private static final double MAX_ROUTE_METERS = 30_000_000;
     private static final double MAX_ROUTE_SECONDS = 31 * 86_400;
     private final LiveHttp http;
@@ -103,8 +105,25 @@ final class OsrmRoutingProvider implements RoutingProvider {
     }
 
     private Coordinate geocode(String name) {
+        Coordinate typed = typedCoordinate(name);
+        if (typed != null) return typed;
         String search = PROVINCE_CENTERS.getOrDefault(fold(name), name);
         return choosePlace(search(search, 50), name, search);
+    }
+
+    /**
+     * Reads a device location sent as "lat, lon" or "Konumum (lat, lon)". Returns null for an ordinary
+     * place name. Coordinates outside Turkey's bounding box are refused, like foreign place names.
+     */
+    static Coordinate typedCoordinate(String name) {
+        var match = TYPED_COORDINATE.matcher(name.strip());
+        if (!match.matches()) return null;
+        double latitude = Double.parseDouble(match.group(1));
+        double longitude = Double.parseDouble(match.group(2));
+        if (latitude < 35.5 || latitude > 42.5 || longitude < 25.5 || longitude > 45) {
+            throw new UnsupportedRoute("Konumun Türkiye dışında görünüyor. Başlangıç için bir il veya ilçe adı yaz.");
+        }
+        return new Coordinate(latitude, longitude);
     }
 
     @Override

@@ -884,3 +884,66 @@ a:hover { color: var(--text); }
   .rh-dock .rh-ribbon-plot { height: 40px; }
   .rh-dock .rh-ribbon-provinces .rh-ribbon-name, .rh-dock .rh-ribbon-axis > [data-hour] { display: none; }
 }
+
+/* ── Karar özeti ────────────────────────────────────────────────────── */
+.rh-verdict {
+  --verdict: var(--clear);
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--verdict) 45%, var(--line));
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--verdict) 10%, var(--raised));
+}
+.rh-verdict[data-tone="clear"] { --verdict: #7fd9a3; }
+.rh-verdict[data-tone="unknown"] { --verdict: var(--text-3); }
+.rh-verdict-title { display: flex; align-items: flex-start; gap: 10px; font-size: 16px; font-weight: 600; line-height: 22px; }
+.rh-verdict-icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; margin-top: -4px; border-radius: 10px; background: color-mix(in srgb, var(--verdict) 22%, transparent); color: var(--verdict); }
+.rh-verdict-icon .rh-icon { width: 18px; height: 18px; stroke-width: 1.9; }
+.rh-verdict-notes { display: grid; gap: 6px; padding-left: 40px; color: var(--text-2); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.rh-verdict-notes:empty { display: none; }
+.rh-verdict-notes li { position: relative; }
+.rh-verdict-notes li::before { content: ""; position: absolute; left: -16px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--dot, var(--line-strong)); }
+.rh-verdict-notes li[data-mark="moon"]::before { background: none; box-shadow: inset 3px -2px 0 0 var(--text-2); }
+.rh-verdict-notes li[data-mark="pass"]:not([style])::before { border-radius: 2px; transform: rotate(45deg) scale(.8); background: var(--text-3); }
+.rh-verdict-notes a { color: var(--text); }
+
+/* ── Konum, duraklar, ölçümler ─────────────────────────────────────── */
+.rh-locate { justify-self: start; min-height: 44px; margin: -6px 0 -4px; padding: 0 4px; }
+.rh-locate .rh-icon { width: 17px; height: 17px; }
+.rh-waypoint { grid-template-areas: "remove place move" "remove extras move"; }
+.rh-waypoint-extras label { color: var(--text-3); }
+.rh-waypoint-extras input[type="number"]::placeholder { color: var(--text-3); }
+.rh-facts { display: flex; flex-wrap: wrap; gap: 6px; }
+.rh-facts:empty { display: none; }
+.rh-facts li { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--raised); color: var(--text-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* ── Karanlık ve en iyi saat ───────────────────────────────────────── */
+.rh-ribbon-night {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(135deg, rgba(126, 140, 255, .1) 0 4px, transparent 4px 8px);
+  border-left: 1px solid rgba(126, 140, 255, .25);
+}
+.rh-legend-swatch[data-kind="night"] { background: repeating-linear-gradient(135deg, rgba(126, 140, 255, .55) 0 2px, transparent 2px 4px) !important; }
+.rh-dock-title p { color: var(--text-2); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.rh-compare-tags { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.rh-tag-best { background: #7fd9a3; }
+.rh-compare-card[data-best="true"] { border-color: #7fd9a3; }
+.rh-best .rh-compare-head h3 { font-size: 26px; line-height: 34px; }
+#rh-compare-status { margin: 0; color: var(--text); font-size: 14px; line-height: 20px; }
+.rh-cities > li { list-style: none; }
+@media (max-width: 760px) {
+  .rh-dock { display: none !important; }
+}
+.rh-cities > li > .rh-city-button { width: 100%; }
+
+/* Yol şeridi: harita açıklaması gizliyken karanlık taramasının anahtarı */
+.rh-ribbon-key { display: none; align-items: center; gap: 6px; margin-left: auto; }
+@media (max-width: 760px) {
+  .rh-ribbon-key { display: inline-flex; }
+}
+@container harita (max-width: 620px) {
+  .rh-dock .rh-ribbon-key { display: inline-flex; }
+}

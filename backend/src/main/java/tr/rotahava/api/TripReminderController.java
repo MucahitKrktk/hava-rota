@@ -20,6 +20,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import tr.rotahava.application.PushSubscription;
+import tr.rotahava.application.ReminderNotifier;
 import tr.rotahava.application.TripReminders;
 import tr.rotahava.application.TripReminders.View;
 import tr.rotahava.domain.Forecast.Condition;
@@ -28,16 +30,27 @@ import tr.rotahava.domain.Forecast.Condition;
 @RequestMapping("/api/v1/trip-reminders")
 public class TripReminderController {
     private final TripReminders reminders;
+    private final ReminderNotifier notifier;
 
-    public TripReminderController(TripReminders reminders) {
+    public TripReminderController(TripReminders reminders, ReminderNotifier notifier) {
         this.reminders = reminders;
+        this.notifier = notifier;
+    }
+
+    /** The VAPID public key a browser needs for {@code PushManager.subscribe()}. */
+    @GetMapping("/push-key")
+    public ResponseEntity<Map<String, String>> pushKey() {
+        String key = notifier.publicKey();
+        if (key == null) return ResponseEntity.notFound().build();
+        return ResponseEntity.ok().cacheControl(CacheControl.noCache()).body(Map.of("publicKey", key));
     }
 
     @PostMapping
     public ResponseEntity<View> create(@Valid @RequestBody ReminderInput input) throws IOException {
         try {
             return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
-                    .body(reminders.create(TripPlanController.toTrip(input.trip()), input.leadMinutes(), input.baseline()));
+                    .body(reminders.create(TripPlanController.toTrip(input.trip()), input.leadMinutes(), input.baseline(),
+                            input.push()));
         } catch (IllegalArgumentException error) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, error.getMessage());
         } catch (IllegalStateException error) {
@@ -60,5 +73,6 @@ public class TripReminderController {
     public record ReminderInput(
             @NotNull @Valid TripPlanController.PlanInput trip,
             @NotNull @Min(5) @Max(1440) Integer leadMinutes,
-            @NotNull @Size(max = 81) Map<@Pattern(regexp = "TR-[0-9]{2}") String, @NotNull Condition> baseline) {}
+            @NotNull @Size(max = 81) Map<@Pattern(regexp = "TR-[0-9]{2}") String, @NotNull Condition> baseline,
+            @Valid PushSubscription push) {}
 }

@@ -157,4 +157,13 @@ class LiveDataTest {
         assertNull(OpenMeteoWeatherProvider.at(hourly, 7200).precipitationProbabilityPercent());
         assertNull(OpenMeteoWeatherProvider.at(hourly, 10_800));
     }
+
+    @Test
+    void readsADeviceLocationButKeepsPlaceNamesForTheGeocoder() {
+        assertEquals(new Coordinate(39.9208, 32.8541), OsrmRoutingProvider.typedCoordinate("Konumum (39.9208, 32.8541)"));
+        assertEquals(new Coordinate(41.01, 28.97), OsrmRoutingProvider.typedCoordinate("41.01,28.97"));
+        assertNull(OsrmRoutingProvider.typedCoordinate("Ankara"));
+        assertNull(OsrmRoutingProvider.typedCoordinate("Merkez, Bolu"));
+        assertThrows(UnsupportedRoute.class, () -> OsrmRoutingProvider.typedCoordinate("Konumum (48.85, 2.35)"));
+    }
 }

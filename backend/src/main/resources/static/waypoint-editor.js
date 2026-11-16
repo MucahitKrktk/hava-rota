@@ -6,12 +6,12 @@ function icon(name) {
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
   const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  use.setAttribute('href', './icons.svg?v=gece16#' + name);
+  use.setAttribute('href', './icons.svg?v=gece20#' + name);
   svg.append(use);
   return svg;
 }
 
-export function setupWaypointEditor(container, viaButton, stopButton) {
+export function setupWaypointEditor(container, addButton) {
   const limit = 10;
   let serial = 0;
   let rows = [];
@@ -27,8 +27,9 @@ export function setupWaypointEditor(container, viaButton, stopButton) {
   }
 
   function read() {
-    return rows.map(({location, minutes, kind}) => ({
-      location: location.value.trim(), minutes: kind.value === 'via' ? 0 : minutes.valueAsNumber,
+    // An empty duration means the trip only passes through; the server treats 0 minutes that way.
+    return rows.map(({location, minutes}) => ({
+      location: location.value.trim(), minutes: minutes.value.trim() === '' ? 0 : minutes.valueAsNumber,
     }));
   }
 
@@ -38,10 +39,10 @@ export function setupWaypointEditor(container, viaButton, stopButton) {
       row.className = 'rh-waypoint';
       const number = index + 1;
 
-      const remove = iconButton('minus-circle', number + '. ara noktayı kaldır', () => {
+      const remove = iconButton('minus-circle', number + '. durağı kaldır', () => {
         const entries = read().filter((_, position) => position !== index);
         render(entries, Math.min(index, entries.length - 1));
-        if (!entries.length) viaButton.focus();
+        if (!entries.length) addButton.focus();
       }, 'rh-waypoint-remove');
 
       const place = document.createElement('div');
@@ -51,9 +52,9 @@ export function setupWaypointEditor(container, viaButton, stopButton) {
       location.required = true;
       location.maxLength = 160;
       location.autocomplete = 'off';
-      location.placeholder = number + '. ara nokta';
+      location.placeholder = number + '. durak';
       location.value = name;
-      location.setAttribute('aria-label', number + '. ara nokta');
+      location.setAttribute('aria-label', number + '. durak');
       location.setAttribute('role', 'combobox');
       location.setAttribute('aria-autocomplete', 'list');
       location.setAttribute('aria-expanded', 'false');
@@ -61,7 +62,7 @@ export function setupWaypointEditor(container, viaButton, stopButton) {
       list.id = 'rh-waypoint-options-' + serial++;
       list.className = 'rh-place-options';
       list.setAttribute('role', 'listbox');
-      list.setAttribute('aria-label', number + '. ara nokta önerileri');
+      list.setAttribute('aria-label', number + '. durak önerileri');
       list.hidden = true;
       location.setAttribute('aria-controls', list.id);
       place.append(location, list);
@@ -69,27 +70,18 @@ export function setupWaypointEditor(container, viaButton, stopButton) {
 
       const extras = document.createElement('div');
       extras.className = 'rh-waypoint-extras';
-      const kind = document.createElement('select');
-      kind.setAttribute('aria-label', number + '. noktanın türü');
-      kind.append(new Option('Geçiş', 'via'), new Option('Mola', 'stop'));
-      kind.value = duration === 0 ? 'via' : 'stop';
       const minutes = document.createElement('input');
       minutes.type = 'number';
-      minutes.min = '1';
+      minutes.min = '0';
       minutes.max = '1440';
-      minutes.required = true;
+      minutes.step = '1';
       minutes.inputMode = 'numeric';
-      minutes.value = duration > 0 ? duration : 30;
-      minutes.setAttribute('aria-label', number + '. mola süresi, dakika');
+      minutes.placeholder = '0';
+      minutes.value = duration > 0 ? duration : '';
+      minutes.setAttribute('aria-label', number + '. durakta mola süresi, dakika; boşsa yalnızca geçilir');
       const durationLabel = document.createElement('label');
-      durationLabel.append(minutes, 'dk');
-      function updateKind() {
-        durationLabel.hidden = kind.value === 'via';
-        minutes.disabled = durationLabel.hidden;
-      }
-      kind.addEventListener('change', updateKind);
-      updateKind();
-      extras.append(kind, durationLabel);
+      durationLabel.append(minutes, 'dk mola');
+      extras.append(durationLabel);
 
       const move = document.createElement('div');
       move.className = 'rh-waypoint-move';
@@ -105,19 +97,18 @@ export function setupWaypointEditor(container, viaButton, stopButton) {
       move.append(up, down);
 
       row.append(remove, place, extras, move);
-      return {row, location, kind, minutes};
+      return {row, location, minutes};
     });
     container.replaceChildren(...rows.map(({row}) => row));
-    viaButton.disabled = stopButton.disabled = rows.length >= limit;
+    addButton.disabled = rows.length >= limit;
     rows[focusIndex]?.location.focus();
   }
 
-  function add(minutes) {
+  function add(minutes = 0) {
     if (rows.length >= limit) return;
     render([...read(), {location: '', minutes}], rows.length);
   }
 
-  viaButton.addEventListener('click', () => add(0));
-  stopButton.addEventListener('click', () => add(30));
+  addButton.addEventListener('click', () => add());
   return {add, read, set: render};
 }

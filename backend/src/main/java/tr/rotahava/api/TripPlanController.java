@@ -132,5 +132,5 @@ public class TripPlanController {
 
     public record CompareInput(
             @NotNull @Valid PlanInput trip,
-            @NotNull @Size(min = 1, max = 2) List<@NotNull OffsetDateTime> alternatives) {}
+            @NotNull @Size(min = 1, max = 12) List<@NotNull OffsetDateTime> alternatives) {}
 }
